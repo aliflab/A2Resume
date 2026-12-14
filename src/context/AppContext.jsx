@@ -1,7 +1,16 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useReducer } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef } from 'react';
 
 import { recoverBaseline, rescoreCurrentResume } from '../services/currentResume.js';
-import { UNVERSIONED, clearSession, freshProvenance, loadSession, saveSession } from '../services/sessionPersistence.js';
+import {
+  PERSISTED_FIELD_NAMES,
+  SESSION_STORAGE_NAME,
+  UNVERSIONED,
+  clearSession,
+  freshProvenance,
+  loadSession,
+  saveSession,
+} from '../services/sessionPersistence.js';
+import { storageKey } from '../services/storageService.js';
 import { removeMatchResult } from '../services/matchRunner.js';
 import {
   NEW_ENTRY_INDEX,
@@ -193,6 +202,7 @@ export const PIPELINE_STAGES = [
 
 export const ACTIONS = {
   RESET: 'reset',
+  HYDRATE: 'hydrate',
 
   SET_RESUME_TEXT: 'set_resume_text',
   SET_RESUME: 'set_resume',
@@ -322,6 +332,11 @@ function reduce(state, action) {
   switch (action.type) {
     case ACTIONS.RESET:
       return initialState;
+
+    // Another tab saved the session. The payload is already hydrated (and
+    // rescored), so this only swaps it in. This tab keeps its own `ui`.
+    case ACTIONS.HYDRATE:
+      return action.payload && typeof action.payload === 'object' ? { ...action.payload, ui: state.ui } : state;
 
     case ACTIONS.SET_RESUME_TEXT:
       return { ...state, resumeText: action.payload };
@@ -764,6 +779,28 @@ export function hydrate(base, load = loadSession) {
 export function AppProvider({ children }) {
   const [state, dispatch] = useReducer(appReducer, initialState, hydrate);
 
+  // Two tabs share one stored session. Without this, a tab holding an older
+  // copy overwrote the other tab's newer work on its next save. Now each tab
+  // takes the other's saves as they happen. A tab with an Input run in flight
+  // ignores them: that run has already cleared the analysis and will replace it.
+  const hydratedFrom = useRef(null);
+  const running = useRef(false);
+  useEffect(() => {
+    running.current = state.ui.status === 'running';
+  }, [state.ui.status]);
+  useEffect(() => {
+    const sessionKey = storageKey(SESSION_STORAGE_NAME);
+    const onStorage = (event) => {
+      if (event.key !== null && event.key !== sessionKey) return; // null: storage was cleared
+      if (running.current) return;
+      const next = hydrate(initialState);
+      hydratedFrom.current = next;
+      dispatch({ type: ACTIONS.HYDRATE, payload: next });
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
+
   const {
     resumeText,
     resume,
@@ -795,7 +832,7 @@ export function AppProvider({ children }) {
   // write. A rescore happens inside the same reducer transition as the change
   // that caused it, so the resume and its score are always written together.
   useEffect(() => {
-    saveSession({
+    const slice = {
       resumeText,
       resume,
       jobDescription,
@@ -815,7 +852,13 @@ export function AppProvider({ children }) {
       sources,
       settings,
       provenance,
-    });
+    };
+    const fromOtherTab = hydratedFrom.current;
+    hydratedFrom.current = null;
+    // This is exactly what another tab just saved. Writing it back would
+    // change savedAt, wake that tab, and the two would bounce writes forever.
+    if (fromOtherTab && PERSISTED_FIELD_NAMES.every((field) => slice[field] === fromOtherTab[field])) return;
+    saveSession(slice);
   }, [resumeText, resume, jobDescription, parsedJD, gapAnalysis, atsScore, originalGapAnalysis, originalAtsScore, tailoredResume, changesLog, tailorCorrections, tailorManualEdits, draftEdits, coverLetter, matchPostings, matchResults, sources, settings, provenance]);
 
   // Dev-only handle for the __manual__ runners, which have to compare the live

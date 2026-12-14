@@ -998,6 +998,7 @@ export async function testEntriesReducer() {
       SET_ERROR: null,
       MERGE_INFERRED_SKILLS: ['Kubernetes', 'Airflow'],
       CLEAR_ANALYSIS: undefined,
+      HYDRATE: undefined,
     };
     for (const name of Object.keys(ACTIONS)) {
       if (!(name in payloads)) {

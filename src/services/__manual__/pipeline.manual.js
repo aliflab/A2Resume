@@ -400,6 +400,7 @@ export async function testScenario() {
       CLEAR_MATCH_RESULTS: undefined,
       CLEAR_MATCH: undefined,
       CLEAR_ANALYSIS: undefined,
+      HYDRATE: undefined,
     };
     for (const name of Object.keys(ACTIONS)) {
       if (PIPELINE_STEPS.includes(name)) continue;

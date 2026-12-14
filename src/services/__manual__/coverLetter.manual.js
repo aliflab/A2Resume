@@ -481,6 +481,7 @@ export async function testReducer() {
       SET_ERROR: null,
       MERGE_INFERRED_SKILLS: ['Kubernetes'],
       CLEAR_ANALYSIS: undefined,
+      HYDRATE: undefined,
     };
     const DISCARDS = ['RESET', 'CLEAR_ANALYSIS', 'CLEAR_COVER_LETTER'];
     for (const name of Object.keys(ACTIONS)) {
