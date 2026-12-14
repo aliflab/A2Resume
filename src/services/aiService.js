@@ -103,14 +103,26 @@ function backoffDelay(attempt) {
  * fetch() with an AbortController deadline, normalising abort/network faults.
  * @returns {Promise<{ status: number, ok: boolean, body: any, rawText: string }>}
  */
-async function fetchWithTimeout(url, init, timeoutMs, ctx) {
+/** What a caller's cancel throws: a plain AbortError, never an AiError, so it is never shown as a failure. */
+function cancelled() {
+  const err = new Error('Request cancelled.');
+  err.name = 'AbortError';
+  return err;
+}
+
+async function fetchWithTimeout(url, init, timeoutMs, ctx, cancelSignal) {
+  if (cancelSignal?.aborted) throw cancelled();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const onCancel = () => controller.abort();
+  cancelSignal?.addEventListener('abort', onCancel);
 
   let response;
   try {
     response = await fetch(url, { ...init, signal: controller.signal });
   } catch (err) {
+    cancelSignal?.removeEventListener('abort', onCancel);
+    if (cancelSignal?.aborted) throw cancelled();
     if (err?.name === 'AbortError') {
       throw new AiError('timeout', `${ctx.provider} timed out after ${timeoutMs}ms.`, {
         ...ctx,
@@ -125,7 +137,13 @@ async function fetchWithTimeout(url, init, timeoutMs, ctx) {
     clearTimeout(timer);
   }
 
-  const rawText = await response.text().catch(() => '');
+  let rawText;
+  try {
+    rawText = await response.text().catch(() => '');
+  } finally {
+    cancelSignal?.removeEventListener('abort', onCancel);
+  }
+  if (cancelSignal?.aborted) throw cancelled();
   let body = null;
   try {
     body = rawText ? JSON.parse(rawText) : null;
@@ -453,6 +471,12 @@ const PROVIDERS = {
       return status === 400 && /not found|not supported|NOT_FOUND/i.test(msg);
     },
 
+    // Gemini answers a bad key with 400 (API_KEY_INVALID), not 401, so without
+    // this it reads as a malformed request and the user is told to trim text.
+    isAuthError(status, rawText) {
+      return status === 400 && /API_KEY_INVALID|API key not valid/i.test(rawText || '');
+    },
+
     errorMessage(body, rawText) {
       return body?.error?.message || rawText || '';
     },
@@ -600,7 +624,7 @@ export const PROVIDER_LABELS = Object.fromEntries(
  *
  * @returns {Promise<{ text: string, model: string, raw: any }>}
  */
-async function runWithFallback({ provider, apiKey, models, timeoutMs, buildArgs, onModelFallback }) {
+async function runWithFallback({ provider, apiKey, models, timeoutMs, buildArgs, onModelFallback, signal }) {
   const spec = PROVIDERS[provider];
   let lastError = null;
 
@@ -628,7 +652,7 @@ async function runWithFallback({ provider, apiKey, models, timeoutMs, buildArgs,
     const { url, init } = spec.buildRequest({ apiKey, model, ...buildArgs });
 
     for (let attempt = 0; attempt < MAX_ATTEMPTS_429; attempt += 1) {
-      const { status, ok, body, rawText } = await fetchWithTimeout(url, init, timeoutMs, ctx);
+      const { status, ok, body, rawText } = await fetchWithTimeout(url, init, timeoutMs, ctx, signal);
 
       if (ok) {
         return { text: spec.extractText(body, ctx), model, raw: body };
@@ -659,7 +683,7 @@ async function runWithFallback({ provider, apiKey, models, timeoutMs, buildArgs,
       }
 
       // Non-retryable: surface immediately.
-      if (status === 401 || status === 403) {
+      if (status === 401 || status === 403 || spec.isAuthError?.(status, rawText)) {
         throw new AiError(
           'auth',
           `${spec.label} rejected the API key. Check the key and its permissions.`,
@@ -677,6 +701,7 @@ async function runWithFallback({ provider, apiKey, models, timeoutMs, buildArgs,
       if (status === 429) {
         if (attempt < MAX_ATTEMPTS_429 - 1) {
           await sleep(backoffDelay(attempt));
+          if (signal?.aborted) throw cancelled();
           continue;
         }
         lastError = new AiError('rate_limit', `${spec.label} is rate limiting requests.`, {
@@ -736,6 +761,7 @@ export async function callStructured({
   timeoutMs = DEFAULT_TIMEOUT_MS,
   effort = DEFAULT_EFFORT,
   onModelFallback,
+  signal,
 }) {
   const spec = PROVIDERS[provider];
   if (!spec) {
@@ -758,6 +784,7 @@ export async function callStructured({
     timeoutMs,
     buildArgs: { systemPrompt, userPrompt, schema, effort },
     onModelFallback,
+    signal,
   });
 
   const { data, fenced, salvaged } = parseStructuredWithMeta(text, {

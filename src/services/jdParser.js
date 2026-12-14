@@ -150,7 +150,7 @@ Return only the json object. No prose, no commentary, no code fences.`;
  */
 export async function parseJobDescriptionWithAI(
   jdText,
-  { provider, apiKey, model, timeoutMs, effort, onModelFallback } = {}
+  { provider, apiKey, model, timeoutMs, effort, onModelFallback, signal } = {}
 ) {
   if (typeof jdText !== 'string' || jdText.trim() === '') {
     throw new Error('parseJobDescriptionWithAI: jdText is empty.');
@@ -170,5 +170,6 @@ ${jdText}
     timeoutMs: timeoutMs ?? DEFAULT_TIMEOUT_MS,
     effort: effort ?? JD_PARSE_EFFORT,
     onModelFallback,
+    signal,
   });
 }

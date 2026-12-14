@@ -43,7 +43,7 @@ import { calculateATSScore } from './atsScorer.js';
  *   not found, rate limit exhausted), tagged with the stage it happened in.
  *   Lets the page say "trying an alternate model" instead of a spinner that
  *   looks frozen through a real overload.
- * @param {AbortSignal} [args.signal] Abandon the run between steps.
+ * @param {AbortSignal} [args.signal] Cancel the run, including an AI request in flight.
  * @returns {Promise<{ resume: object, parsedJD: object, gapAnalysis: object, atsScore: object, diagnostics: object }>}
  */
 export async function runAnalysisPipeline({
@@ -66,9 +66,9 @@ export async function runAnalysisPipeline({
     throw new Error('runAnalysisPipeline: a provider and its API key are required.');
   }
 
-  // Checked between steps rather than threaded into the providers: the AI
-  // calls already own their own timeout AbortController, and handing them a
-  // second signal would let a cancel surface as an opaque provider error.
+  // Passed into the AI calls, which stop their request and throw AbortError,
+  // and checked again before each result is handed over, so a cancelled run
+  // writes nothing more to the store.
   const abortIfCancelled = () => {
     if (signal?.aborted) {
       const err = new Error('Run cancelled.');
@@ -85,8 +85,10 @@ export async function runAnalysisPipeline({
   const resumeResult = await parseResumeWithAI(resumeText, {
     provider,
     apiKey,
+    signal,
     onModelFallback: (event) => onModelFallback?.({ ...event, stage: 'parseResume' }),
   });
+  abortIfCancelled();
   diagnostics.resume = {
     model: resumeResult.model,
     fenced: resumeResult.fenced,
@@ -100,8 +102,10 @@ export async function runAnalysisPipeline({
   const jdResult = await parseJobDescriptionWithAI(jdText, {
     provider,
     apiKey,
+    signal,
     onModelFallback: (event) => onModelFallback?.({ ...event, stage: 'parseJD' }),
   });
+  abortIfCancelled();
   diagnostics.jd = {
     model: jdResult.model,
     fenced: jdResult.fenced,
