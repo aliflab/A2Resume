@@ -418,6 +418,21 @@ export function loadSession() {
   };
 }
 
+/**
+ * "Start over" tells the other tabs on its own key. They cannot read it off
+ * the session key: a removal there is also what a failed write leaves behind,
+ * and a tab that took that as a reset would throw away a session it still holds.
+ */
+export const RESET_SIGNAL_NAME = 'reset';
+
+export function announceReset() {
+  try {
+    set(RESET_SIGNAL_NAME, Date.now()); // a new value every time, so every reset fires an event
+  } catch {
+    // Storage blocked or full: the other tabs keep their copy, which is the safe side.
+  }
+}
+
 /** Delete the stored session. Never throws. */
 export function clearSession() {
   try {

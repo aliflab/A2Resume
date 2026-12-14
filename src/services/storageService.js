@@ -8,6 +8,9 @@ const PREFIX = 'a2resume:';
 
 const key = (name) => `${PREFIX}${name}`;
 
+/** The raw localStorage key for a name, to match `storage` events against. */
+export const storageKey = key;
+
 export function get(name) {
   const raw = localStorage.getItem(key(name));
   return raw === null ? null : JSON.parse(raw);

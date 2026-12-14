@@ -38,14 +38,13 @@ const TOOLS = [
 ];
 
 export default function App() {
-  const { state } = useApp();
-  // Bumped by "Start over" and used as the routed page's key. Emptying the
+  const { state, resetCount } = useApp();
+  // Bumped by "Start over" (here or in another tab) and used as the routed page's key. Emptying the
   // store is not enough on its own: the page on screen seeded its local form
   // state from the store on mount (InputPage's textareas), and navigating to
   // the route it is already on does not remount it -- so the old job
   // description stayed visible, one click away from being re-run. A new key
   // forces a fresh mount that reads the now-empty store.
-  const [resetCount, setResetCount] = useState(0);
 
   return (
     <div className="shell">
@@ -101,7 +100,7 @@ export default function App() {
               <Icon name="settings" size={16} />
               <span className="shell__settings-label">Settings</span>
             </NavLink>
-            <SessionControls onReset={() => setResetCount((n) => n + 1)} />
+            <SessionControls />
           </div>
         </div>
       </header>
@@ -143,7 +142,7 @@ export default function App() {
  * Disabled while the analysis pipeline is running: its remaining steps would
  * dispatch into the emptied store and persist the old run straight back.
  */
-function SessionControls({ onReset }) {
+function SessionControls() {
   const { state, resetSession } = useApp();
   const navigate = useNavigate();
   const [confirming, setConfirming] = useState(false);
@@ -154,7 +153,6 @@ function SessionControls({ onReset }) {
 
   const startOver = () => {
     resetSession();
-    onReset();
     setConfirming(false);
     navigate('/input');
   };

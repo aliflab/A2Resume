@@ -1,16 +1,19 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 
 import { recoverBaseline, rescoreCurrentResume } from '../services/currentResume.js';
 import {
   PERSISTED_FIELD_NAMES,
+  RESET_SIGNAL_NAME,
   SESSION_STORAGE_NAME,
   UNVERSIONED,
+  announceReset,
   clearSession,
   freshProvenance,
   loadSession,
   saveSession,
 } from '../services/sessionPersistence.js';
 import { storageKey } from '../services/storageService.js';
+import { fingerprint } from '../utils/artefactFingerprint.js';
 import { removeMatchResult } from '../services/matchRunner.js';
 import {
   NEW_ENTRY_INDEX,
@@ -784,16 +787,32 @@ export function AppProvider({ children }) {
   // takes the other's saves as they happen. A tab with an Input run in flight
   // ignores them: that run has already cleared the analysis and will replace it.
   const hydratedFrom = useRef(null);
-  const running = useRef(false);
+  const latest = useRef(state);
   useEffect(() => {
-    running.current = state.ui.status === 'running';
-  }, [state.ui.status]);
+    latest.current = state;
+  }, [state]);
+  // Bumped on every reset, this tab's or another's, and used as the routed
+  // page's key in App.jsx: see the comment there.
+  const [resetCount, setResetCount] = useState(0);
   useEffect(() => {
     const sessionKey = storageKey(SESSION_STORAGE_NAME);
+    const resetKey = storageKey(RESET_SIGNAL_NAME);
     const onStorage = (event) => {
-      if (event.key !== null && event.key !== sessionKey) return; // null: storage was cleared
-      if (running.current) return;
+      if (latest.current.ui.status === 'running') return;
+      // Another tab pressed Start over, or storage was cleared (key null).
+      if (event.key === null || event.key === resetKey) {
+        dispatch({ type: ACTIONS.RESET });
+        setResetCount((n) => n + 1);
+        return;
+      }
+      // A removed session is a failed write in that tab, not a reset: keep ours.
+      if (event.key !== sessionKey || event.newValue === null) return;
       const next = hydrate(initialState);
+      // The same JD keeps its object. A Tailor pass in flight is matched to
+      // its run by parsedJD identity, and a fresh copy from JSON would make
+      // the reducer drop it.
+      const current = latest.current.parsedJD;
+      if (current && next.parsedJD && fingerprint(current) === fingerprint(next.parsedJD)) next.parsedJD = current;
       hydratedFrom.current = next;
       dispatch({ type: ACTIONS.HYDRATE, payload: next });
     };
@@ -873,10 +892,12 @@ export function AppProvider({ children }) {
   /** "Start over": delete the stored session, then empty the store. API keys are untouched. */
   const resetSession = useCallback(() => {
     clearSession();
+    announceReset();
     dispatch({ type: ACTIONS.RESET });
+    setResetCount((n) => n + 1);
   }, []);
 
-  const value = useMemo(() => ({ state, dispatch, resetSession }), [state, resetSession]);
+  const value = useMemo(() => ({ state, dispatch, resetSession, resetCount }), [state, resetSession, resetCount]);
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 }
