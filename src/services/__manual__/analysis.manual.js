@@ -199,6 +199,21 @@ export function testBoundaries() {
   checkTruthy('weak bullet: no strong verb', !bare.verb);
   checkTruthy('weak bullet: no metric', !bare.metric);
   checkTruthy('weak bullet: weak phrase flagged', bare.weak.length > 0);
+  console.groupEnd();
+
+  console.group('non-Latin keywords');
+  check('機械学習 in running Japanese text', countOccurrences('機械学習を用いた分析', '機械学習'), 1);
+  check('ИИ in "Опыт: ИИ, Python"', countOccurrences('Опыт: ИИ, Python', 'ИИ'), 1);
+  check('ИИ NOT in "России"', countOccurrences('Работа в России', 'ИИ'), 0);
+  check('R NOT in "Résumé"', countOccurrences('Résumé', 'R'), 0);
+  check(
+    'a non-Latin keyword is scored',
+    analyzeCompetencyGaps({ summary: '機械学習' }, { atsKeywords: { high: ['機械学習'] } }).matched.length,
+    1
+  );
+  console.groupEnd();
+
+  console.group('bare years');
   const yearOnly = bulletSignals('Joined the payments team in 2019 to work on services');
   checkTruthy('a bare year is NOT counted as a metric', !yearOnly.metric);
   console.groupEnd();

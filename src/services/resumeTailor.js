@@ -40,6 +40,7 @@ import { RESUME_SCHEMA } from './resumeParser.js';
 import { asArray, asString, asObject } from './gapAnalyzer.js';
 import { buildExclusionPromptSection, isExcludedKeyword } from '../utils/jdKeywordExclusions.js';
 import { scrubLeakedFields, stringsOf } from '../utils/leakedOutput.js';
+import { normaliseSkill } from '../utils/skillSynonyms.js';
 
 /**
  * Tailoring gets its own timeout rather than the shared 20s default.
@@ -153,7 +154,9 @@ Return only the json object. No prose, no commentary, no code fences.`;
 // Normalisation helpers used for matching entries across the two objects
 // ---------------------------------------------------------------------------
 
-const norm = (v) => asString(v).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+// Letters of every script: an a-z key is blank for a Japanese or Greek employer,
+// which would make every such role look like the same one.
+const norm = (v) => asString(v).normalize('NFC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
 const urlKey = (v) => asString(v).trim().toLowerCase().replace(/\/+$/, '');
 
 /** Identity of an experience entry: employer plus title, both normalised. */
@@ -176,6 +179,9 @@ const projectKey = (entry) => norm(asObject(entry).name);
  * WHAT IT ENFORCES
  * - skills: union per category. A category present in either side survives,
  *   and a skill present in the original is never dropped.
+ * - name, email, phone, location: taken from the original unconditionally,
+ *   blank included. The model only ever saw the original, so a value it adds
+ *   is invented.
  * - contact.customLinks: union, de-duplicated on lowercased url.
  * - experience / projects: any entry in the original that is missing from the
  *   tailored output is restored in its original position.
@@ -205,10 +211,8 @@ export function mergeNonDestructiveResume(original, tailored) {
   const note = (type, detail) => corrections.push({ type, detail });
 
   // -- scalars the model may not touch -------------------------------------
-  const name = asString(out.name).trim() || asString(src.name);
-  if (asString(src.name) && norm(name) !== norm(src.name)) {
-    note('name_changed', `name restored to "${asString(src.name)}"`);
-  }
+  const name = asString(src.name);
+  if (norm(out.name) !== norm(name)) note('name_restored', `name restored to "${name}"`);
 
   // -- contact --------------------------------------------------------------
   const srcContact = asObject(src.contact);
@@ -240,12 +244,13 @@ export function mergeNonDestructiveResume(original, tailored) {
     note('links_deduplicated', `${outDuplicates} duplicate contact link(s) collapsed by url`);
   }
 
-  const contact = {
-    email: asString(outContact.email).trim() || asString(srcContact.email),
-    phone: asString(outContact.phone).trim() || asString(srcContact.phone),
-    location: asString(outContact.location).trim() || asString(srcContact.location),
-    customLinks: links,
-  };
+  const contact = { customLinks: links };
+  for (const field of ['email', 'phone', 'location']) {
+    contact[field] = asString(srcContact[field]);
+    if (asString(outContact[field]).trim() !== contact[field].trim()) {
+      note(`${field}_restored`, `${field} restored to "${contact[field]}"`);
+    }
+  }
 
   // -- skills: union per category ------------------------------------------
   const skills = unionSkills(asArray(src.skills), asArray(out.skills), note);
@@ -306,7 +311,6 @@ export function mergeNonDestructiveResume(original, tailored) {
 function unionSkills(srcGroups, outGroups, note) {
   /** @type {Map<string, { category: string, skills: string[], seen: Set<string> }>} */
   const byCategory = new Map();
-  const skillKey = (s) => asString(s).toLowerCase().replace(/[^a-z0-9+#]/g, '');
 
   const absorb = (groups) => {
     for (const group of groups) {
@@ -319,7 +323,7 @@ function unionSkills(srcGroups, outGroups, note) {
 
       for (const skill of asArray(g.skills)) {
         const text = asString(skill).trim();
-        const k = skillKey(text);
+        const k = normaliseSkill(text);
         if (!k || bucket.seen.has(k)) continue;
         bucket.seen.add(k);
         bucket.skills.push(text);
@@ -336,13 +340,13 @@ function unionSkills(srcGroups, outGroups, note) {
   // model deletes real skills and adds an equal number of new ones, which nets
   // to zero and looks compliant while having lost the candidate's material.
   const returned = new Set(
-    outGroups.flatMap((g) => asArray(asObject(g).skills)).map((sk) => skillKey(asString(sk))).filter(Boolean)
+    outGroups.flatMap((g) => asArray(asObject(g).skills)).map((sk) => normaliseSkill(sk)).filter(Boolean)
   );
   const missing = [
     ...new Set(
       srcGroups.flatMap((g) => asArray(asObject(g).skills)).map((sk) => asString(sk).trim()).filter(Boolean)
     ),
-  ].filter((sk) => !returned.has(skillKey(sk)));
+  ].filter((sk) => !returned.has(normaliseSkill(sk)));
 
   if (missing.length > 0) {
     note(
@@ -370,45 +374,37 @@ function unionSkills(srcGroups, outGroups, note) {
  * Rebuild a list of entries so that nothing present in the original is lost
  * and no factual field is taken from the model.
  *
- * Matching is by normalised identity first, falling back to position. A model
- * that renames "Kiwibank" to "Kiwibank Ltd" would otherwise look like a delete
- * plus an insert, and the entry would be duplicated.
+ * Every original is matched by identity before any falls back to position, so
+ * an entry the model dropped can never take a neighbour's rewrite. The start
+ * date separates two stints in the same role. Position covers a rename
+ * ("Kiwibank" to "Kiwibank Ltd"), and only when nothing was dropped or added:
+ * with a different count, the same slot is not evidence of the same entry.
  */
 function reconcileEntries({ originals, tailoreds, keyOf, label, describe, restoreFields, note }) {
-  const remaining = new Map();
-  tailoreds.forEach((entry, index) => {
-    const key = keyOf(entry);
-    if (!remaining.has(key)) remaining.set(key, []);
-    remaining.get(key).push({ entry, index });
-  });
+  const matches = new Map(); // original index -> tailored index
+  const used = new Set();
+  const matchBy = (same) =>
+    originals.forEach((original, i) => {
+      if (matches.has(i)) return;
+      const j = tailoreds.findIndex((entry, at) => !used.has(at) && same(original, entry, i, at));
+      if (j === -1) return;
+      matches.set(i, j);
+      used.add(j);
+    });
 
-  const usedIndexes = new Set();
-  const take = (key, fallbackIndex) => {
-    const bucket = remaining.get(key);
-    if (bucket && bucket.length > 0) {
-      const found = bucket.shift();
-      usedIndexes.add(found.index);
-      return found.entry;
-    }
-    // Positional fallback, only if that slot is still unclaimed.
-    const candidate = tailoreds[fallbackIndex];
-    if (candidate !== undefined && !usedIndexes.has(fallbackIndex)) {
-      usedIndexes.add(fallbackIndex);
-      return candidate;
-    }
-    return null;
-  };
+  const sameKey = (a, b) => keyOf(a) === keyOf(b);
+  matchBy((a, b) => sameKey(a, b) && norm(asObject(a).startDate) === norm(asObject(b).startDate));
+  matchBy(sameKey);
+  if (tailoreds.length === originals.length) matchBy((a, b, i, at) => i === at);
 
   return originals.map((originalEntry, index) => {
     const source = asObject(originalEntry);
-    const matched = take(keyOf(originalEntry), index);
-
-    if (matched === null) {
+    if (!matches.has(index)) {
       note('entry_restored', `${label} entry "${describe(originalEntry)}" was dropped and has been restored`);
       return originalEntry;
     }
 
-    const edited = asObject(matched);
+    const edited = asObject(tailoreds[matches.get(index)]);
     const merged = { ...edited };
 
     // Facts come from the original, always.

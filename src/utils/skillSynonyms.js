@@ -192,10 +192,11 @@ export function normaliseSkill(term) {
   if (typeof term !== 'string') return '';
 
   return term
+    .normalize('NFC')
     .toLowerCase()
     .trim()
     .replace(/[\s._\-/\\]+/g, '') // separators people vary freely
-    .replace(/[^a-z0-9+#]/g, ''); // keep + and #: they are part of the name
+    .replace(/[^\p{L}\p{M}\p{N}+#]/gu, ''); // letters of every script; + and # are part of the name
 }
 
 /**

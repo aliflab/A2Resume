@@ -253,6 +253,56 @@ export function testMerge() {
   check('no corrections on identical input', clean.corrections.length, 0);
   check('and nothing is lost', clean.resume.experience.length, 2);
 
+  console.log('\n  a dropped entry never takes a neighbour\'s rewrite');
+  const role = (company, title, startDate, bullet) => ({ company, title, startDate, bullets: [bullet] });
+  const summarise = (r) => r.resume.experience.map((e) => `${e.company} ${e.startDate}: ${e.bullets[0]}`);
+  const roles = [role('A', 'Dev', '2021', 'a'), role('B', 'Dev', '2019', 'b'), role('C', 'Dev', '2017', 'c')];
+  const [a, b, c] = roles;
+  const mergeRoles = (from, to) => mergeNonDestructiveResume({ experience: from }, { experience: to });
+  const firstDropped = mergeRoles(roles, [{ ...b, bullets: ['b2'] }, { ...c, bullets: ['c2'] }]);
+  check('first role dropped: it keeps its own bullets', summarise(firstDropped), ['A 2021: a', 'B 2019: b2', 'C 2017: c2']);
+  check('and only that is reported', firstDropped.corrections.map((x) => x.type), ['entry_restored']);
+  check(
+    'first role dropped and the next renamed: still its own bullets',
+    summarise(mergeRoles(roles, [{ ...b, company: 'B Ltd', bullets: ['b2'] }, c])),
+    ['A 2021: a', 'B 2019: b', 'C 2017: c']
+  );
+  check(
+    'a rename with nothing dropped keeps the rewrite',
+    summarise(mergeRoles(roles, [a, { ...b, company: 'B Ltd', bullets: ['b2'] }, c])),
+    ['A 2021: a', 'B 2019: b2', 'C 2017: c']
+  );
+  check(
+    'two stints in one role: the dropped one keeps its own bullets',
+    summarise(mergeRoles([a, role('A', 'Dev', '2015', 'old')], [role('A', 'Dev', '2015', 'old2')])),
+    ['A 2021: a', 'A 2015: old2']
+  );
+  check(
+    'non-Latin employers are told apart',
+    summarise(mergeRoles([role('東京', '開発', '2021', 'x'), role('大阪', '開発', '2019', 'y')], [role('大阪', '開発', '2019', 'y2')])),
+    ['東京 2021: x', '大阪 2019: y2']
+  );
+
+  console.log('\n  name and contact are never taken from the model');
+  const altered = mergeNonDestructiveResume(ORIGINAL, {
+    ...ORIGINAL,
+    name: 'Priya Ramen',
+    contact: { ...ORIGINAL.contact, email: 'p@example.com', phone: '+64 21 555 0135', location: 'Auckland' },
+  });
+  check('name', altered.resume.name, ORIGINAL.name);
+  check(
+    'email, phone, location',
+    ['email', 'phone', 'location'].map((f) => altered.resume.contact[f]),
+    ['email', 'phone', 'location'].map((f) => ORIGINAL.contact[f])
+  );
+  check('each is reported', altered.corrections.map((x) => x.type), ['name_restored', 'email_restored', 'phone_restored', 'location_restored']);
+  check('a phone the resume never had is not added', mergeNonDestructiveResume({ name: 'P' }, { name: 'P', contact: { phone: '1' } }).resume.contact.phone, '');
+
+  console.log('\n  non-Latin skills and categories survive');
+  const worldSkills = [{ category: '言語', skills: ['機械学習', 'Python'] }, { category: 'Навыки', skills: ['Ελληνικά'] }];
+  check('unchanged by a merge', mergeNonDestructiveResume({ skills: worldSkills }, { skills: worldSkills }).resume.skills, worldSkills);
+  check('restored when dropped', mergeNonDestructiveResume({ skills: worldSkills }, { skills: [] }).resume.skills, worldSkills);
+
   console.log('\n  degenerate input does not throw');
   for (const bad of [null, undefined, 'string', 42, [], { experience: 'not an array' }]) {
     try {

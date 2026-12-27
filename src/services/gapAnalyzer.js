@@ -78,8 +78,15 @@ export const PARTIAL_CREDIT = 0.6;
 // needs.
 // ---------------------------------------------------------------------------
 
+/**
+ * Letters and digits that make a term part of a longer word. Only scripts that
+ * put spaces between words: in Japanese or Chinese the next word starts right
+ * after the term, so a letter there must not block the match.
+ */
+const WORD_CHARS = '0-9\\p{Script=Latin}\\p{Script=Greek}\\p{Script=Cyrillic}';
+
 /** Characters that continue a skill name to the right. */
-const RIGHT_EXTENDERS = 'A-Za-z0-9+#&';
+const RIGHT_EXTENDERS = `${WORD_CHARS}+#&`;
 
 /**
  * Terms this short and purely alphabetic collide with ordinary English --
@@ -106,17 +113,17 @@ export function buildTermPattern(term) {
   if (!normalised) return null;
 
   const body = escapeRegex(raw);
-  const boundary = `(^|[^A-Za-z0-9])(?:${body})(?![${RIGHT_EXTENDERS}])`;
+  const boundary = `(^|[^${WORD_CHARS}])(?:${body})(?![${RIGHT_EXTENDERS}])`;
 
   if (AMBIGUOUS_SHORT_TERM.test(normalised)) {
     // Case-sensitive, and only in a capitalised form: "C" and "GO", not "go".
     const title = raw.charAt(0).toUpperCase() + raw.slice(1).toLowerCase();
     const upper = raw.toUpperCase();
     const forms = [...new Set([title, upper])].map(escapeRegex).join('|');
-    return new RegExp(`(^|[^A-Za-z0-9])(?:${forms})(?![${RIGHT_EXTENDERS}])`, 'g');
+    return new RegExp(`(^|[^${WORD_CHARS}])(?:${forms})(?![${RIGHT_EXTENDERS}])`, 'gu');
   }
 
-  return new RegExp(boundary, 'gi');
+  return new RegExp(boundary, 'giu');
 }
 
 /**

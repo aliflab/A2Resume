@@ -14,6 +14,7 @@ import {
 } from '../services/sessionPersistence.js';
 import { storageKey } from '../services/storageService.js';
 import { fingerprint } from '../utils/artefactFingerprint.js';
+import { normaliseSkill } from '../utils/skillSynonyms.js';
 import { removeMatchResult } from '../services/matchRunner.js';
 import {
   NEW_ENTRY_INDEX,
@@ -282,14 +283,13 @@ export const INFERRED_SKILLS_CATEGORY = 'Inferred from experience';
 function withInferredSkills(target, incoming) {
   const groups = Array.isArray(target.skills) ? target.skills : [];
 
-  const key = (s) => s.toLowerCase().replace(/[^a-z0-9+#]/g, '');
   const existing = new Set(
-    groups.flatMap((g) => (Array.isArray(g?.skills) ? g.skills : [])).filter((s) => typeof s === 'string').map(key)
+    groups.flatMap((g) => (Array.isArray(g?.skills) ? g.skills : [])).map(normaliseSkill)
   );
 
   const fresh = [];
   for (const skill of incoming) {
-    const k = key(skill);
+    const k = normaliseSkill(skill);
     if (!k || existing.has(k)) continue;
     existing.add(k);
     fresh.push(skill.trim());

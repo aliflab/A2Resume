@@ -31,6 +31,7 @@
 
 import { callStructured, DEFAULT_TIMEOUT_MS } from './aiService.js';
 import { asArray, asObject, asString } from './gapAnalyzer.js';
+import { normaliseSkill as normalise } from '../utils/skillSynonyms.js';
 
 /**
  * Claude effort for skill inference (see AI_EFFORT_LEVELS in aiService.js).
@@ -155,8 +156,6 @@ function existingSkills(parsedResume) {
     .map(asString)
     .filter(Boolean);
 }
-
-const normalise = (s) => asString(s).toLowerCase().replace(/[^a-z0-9+#]/g, '');
 
 /**
  * Propose skills evidenced by the resume's described work.

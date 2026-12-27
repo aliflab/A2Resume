@@ -238,6 +238,8 @@ export async function testScenario() {
     check('approval with a tailoring pass: rescored against the tailored copy', consistent(approvedAfter) && bucketOf(approvedAfter.gapAnalysis, 'Kubernetes') === 'matched');
     check('approval: baseline untouched, edit log kept', approvedAfter.originalAtsScore === input.originalAtsScore && approvedAfter.tailorManualEdits === edited2.tailorManualEdits);
     const approvedBefore = run(input, 'MERGE_INFERRED_SKILLS', ['Kubernetes']);
+    const approvedNonLatin = run(input, 'MERGE_INFERRED_SKILLS', ['機械学習', 'Ελληνικά', '機械学習']);
+    check('approved non-Latin skills are added once each', JSON.stringify(approvedNonLatin.resume.skills.at(-1).skills.slice(-2)) === JSON.stringify(['機械学習', 'Ελληνικά']));
     check('approval before tailoring: score recomputed with no button', consistent(approvedBefore) && approvedBefore.atsScore.total > input.atsScore.total);
     check('approval before tailoring: baseline untouched, still no comparison', approvedBefore.originalAtsScore === input.originalAtsScore && selectCurrentResume(approvedBefore).source === 'original');
 
