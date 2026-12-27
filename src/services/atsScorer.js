@@ -594,7 +594,7 @@ function buildRecommendations(breakdown, gap, input) {
       recs.push({
         severity: 'important',
         criterion: 'topThirdPlacement',
-        text: `${buried.length} high-priority keyword${buried.length === 1 ? '' : 's'} appear only below your first role: ${buried.slice(0, 5).join(', ')}. Surface the relevant ones in your summary or most recent position.`,
+        text: `${buried.length} high-priority keyword${buried.length === 1 ? '' : 's'} ${buried.length === 1 ? 'appears' : 'appear'} only below your first role: ${buried.slice(0, 5).join(', ')}. Surface the relevant ones in your summary or most recent position.`,
       });
     }
   }
@@ -625,7 +625,7 @@ function buildRecommendations(breakdown, gap, input) {
     recs.push({
       severity: weakBullets.length > 2 ? 'important' : 'suggestion',
       criterion: 'bulletQuality',
-      text: `${weakBullets.length} bullet${weakBullets.length === 1 ? '' : 's'} use weak verbs like ${phrases} -- consider ${weakBullets[0].suggestions.join(', ')} instead. First: "${weakBullets[0].bullet}..."`,
+      text: `${weakBullets.length} bullet${weakBullets.length === 1 ? '' : 's'} ${weakBullets.length === 1 ? 'uses' : 'use'} weak verbs like ${phrases} -- consider ${weakBullets[0].suggestions.join(', ')} instead. First: "${weakBullets[0].bullet}..."`,
     });
   }
   if ((bq.noMetricCount ?? 0) > 0 && (bq.bulletCount ?? 0) > 0) {
