@@ -213,6 +213,40 @@ export function testBoundaries() {
   );
   console.groupEnd();
 
+  console.group('spaces, hyphens and plurals');
+  check('machine-learning text, spaced keyword', countOccurrences('built machine-learning models', 'machine learning'), 1);
+  check('spaced text, hyphenated keyword', countOccurrences('built machine learning models', 'machine-learning'), 1);
+  check('double space', countOccurrences('machine  learning', 'machine learning'), 1);
+  check('NOT across a line break', countOccurrences('React\nNative apps', 'React Native'), 0);
+  check('NOT across a dash', countOccurrences('Word - Excel', 'Word Excel'), 0);
+  check('a spaced dash still matches itself', countOccurrences('Word - Excel', 'Word - Excel'), 1);
+  check('C++ programming keeps its symbols', countOccurrences('C++ programming, C programming', 'C programming'), 1);
+  const bucketOf = (keyword, summary) => {
+    const gap = analyzeCompetencyGaps({ summary }, { atsKeywords: { high: [keyword] } });
+    return ['matched', 'partial', 'missing'].find((k) => gap[k].length > 0);
+  };
+  for (const [keyword, summary, want] of [
+    ['microservice', 'Built microservices', 'partial'],
+    ['microservices', 'Built a microservice', 'partial'],
+    ['data pipeline', 'Ran data pipelines', 'partial'],
+    ['data pipelines', 'Ran a data-pipeline', 'partial'],
+    ['API', 'Wrote APIs', 'partial'],
+    ['APIs', 'Wrote an API', 'partial'],
+    ['Technologies', 'A technology lead', 'partial'],
+    ['databases', 'Tuned a database', 'partial'],
+    ['processes', 'Improved a process', 'partial'],
+    ['microservice', 'Built microservice', 'matched'],
+    ['Excel', 'Excels at planning', 'missing'],
+    ['React', 'Reacts to incidents', 'missing'],
+    ['Teams', 'Led a team', 'missing'],
+    ['AWS', 'Filed an AW form', 'missing'],
+    ['C', 'Worked with Cs', 'missing'],
+    ['C', 'C++ and C#', 'missing'],
+  ]) {
+    check(`${keyword} in "${summary}"`, bucketOf(keyword, summary), want);
+  }
+  console.groupEnd();
+
   console.group('bare years');
   const yearOnly = bulletSignals('Joined the payments team in 2019 to work on services');
   checkTruthy('a bare year is NOT counted as a metric', !yearOnly.metric);

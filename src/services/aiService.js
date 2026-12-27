@@ -219,16 +219,6 @@ export function parseStructuredWithMeta(text, ctx = {}) {
   }
 }
 
-/**
- * Parse-only form. Use parseStructuredWithMeta when you care whether the
- * provider needed fence-stripping or salvage.
- * @param {string} text
- * @returns {any}
- */
-export function parseStructured(text, ctx = {}) {
-  return parseStructuredWithMeta(text, ctx).data;
-}
-
 function requireApiKey(provider, apiKey) {
   const clean = (apiKey || '').trim();
   if (!clean) {

@@ -22,7 +22,7 @@
  * ARTEFACT_VERSION in sessionPersistence.js, so restored results are flagged.
  */
 
-import { SKILL_SYNONYM_GROUPS, getSynonyms, canonicalise, normaliseSkill } from '../utils/skillSynonyms.js';
+import { getSynonyms, canonicalise, normaliseSkill } from '../utils/skillSynonyms.js';
 import { isExcludedKeyword } from '../utils/jdKeywordExclusions.js';
 
 // ---------------------------------------------------------------------------
@@ -100,6 +100,13 @@ const AMBIGUOUS_SHORT_TERM = /^[a-z]{1,2}$/;
 const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
+ * Between two words, spaces and a hyphen are the same thing: "machine learning",
+ * "machine-learning". Never a line break, which would join two separate lines.
+ */
+const flexibleSeparators = (escaped) =>
+  escaped.replace(/([^\s-])(?:\s+|-)(?=[^\s-])/g, '$1(?:[^\\S\\r\\n]+|[-\u2010\u2011])');
+
+/**
  * Build the occurrence-matching regex for one keyword.
  *
  * @param {unknown} term
@@ -112,7 +119,7 @@ export function buildTermPattern(term) {
   const normalised = normaliseSkill(raw);
   if (!normalised) return null;
 
-  const body = escapeRegex(raw);
+  const body = flexibleSeparators(escapeRegex(raw));
   const boundary = `(^|[^${WORD_CHARS}])(?:${body})(?![${RIGHT_EXTENDERS}])`;
 
   if (AMBIGUOUS_SHORT_TERM.test(normalised)) {
@@ -146,6 +153,37 @@ export function countOccurrences(text, term) {
   // cannot inherit state from a previous call.
   while (pattern.exec(haystack) !== null) count += 1;
   return count;
+}
+
+/**
+ * Product names whose other form is an ordinary word: "excels at", "reacts to",
+ * "the team". Counting those would credit skills the resume never mentions.
+ * shortcut: a hand-kept list, add a name when one is wrongly credited.
+ */
+const NO_OTHER_FORM = new Set(
+  'access chef excel express forms make maps numbers pages rails react rust segment sheets slides spark swift teams windows word'.split(' ')
+);
+
+/**
+ * The singular or plural spellings of a keyword, by its last word. English
+ * only, and only for words long enough that an ending "s" is a plural.
+ *
+ * @param {string} keyword
+ * @returns {string[]}
+ */
+function otherNumberForms(keyword) {
+  const [, head, word] = keyword.match(/^(.*?)([A-Za-z]+)$/) ?? [];
+  if (!word || word.length < 3 || NO_OTHER_FORM.has(keyword.toLowerCase())) return [];
+  if (/s$/i.test(word)) {
+    // "AWS", "CSS", "Redis", "status" are not plurals. "APIs" is.
+    if (word.length < 4 || /(ss|us|is)$/i.test(word) && !/[A-Z]Is$/.test(word) || /S$/.test(word)) return [];
+    if (/ies$/i.test(word)) return [`${head}${word.slice(0, -3)}y`];
+    const forms = [`${head}${word.slice(0, -1)}`];
+    if (/(s|x|z|ch|sh)es$/i.test(word)) forms.push(`${head}${word.slice(0, -2)}`);
+    return forms;
+  }
+  if (/[^aeiou]y$/i.test(word)) return [`${head}${word.slice(0, -1)}ies`];
+  return [`${head}${word}${/(x|z|ch|sh)$/i.test(word) ? 'es' : 's'}`];
 }
 
 /** Convenience predicate over `countOccurrences`. */
@@ -391,7 +429,7 @@ const emptyBucketCounts = () => ({ matched: 0, partial: 0, missing: 0, total: 0 
  *
  * A keyword is:
  *   matched -- it occurs literally in the resume text.
- *   partial -- it does not, but one of its synonyms does. Worth
+ *   partial -- it does not, but its singular or plural, or a synonym, does. Worth
  *              `PARTIAL_CREDIT` (0.6), because the resume says something
  *              adjacent rather than the thing asked for.
  *   missing -- neither.
@@ -434,10 +472,13 @@ export function analyzeCompetencyGaps(parsedResume, parsedJD) {
       continue;
     }
 
-    // No literal hit. Try the keyword's synonym group.
+    // No literal hit. Try its singular or plural, then its synonym group.
+    const synonyms = getSynonyms(keyword);
+    const indexed = new Set(synonyms.map(normaliseSkill));
+    const forms = otherNumberForms(keyword).filter((form) => !indexed.has(normaliseSkill(form)));
     const synonymHits = [];
     let synonymTotal = 0;
-    for (const synonym of getSynonyms(keyword)) {
+    for (const synonym of [...forms, ...synonyms]) {
       const n = countOccurrences(resumeText, synonym);
       if (n > 0) {
         synonymHits.push({ term: synonym, occurrences: n });
@@ -501,32 +542,3 @@ export function analyzeCompetencyGaps(parsedResume, parsedJD) {
 }
 
 const round1 = (n) => Math.round(n * 10) / 10;
-
-/**
- * Skills the resume claims that the JD never asks for. Not part of the score
- * -- it feeds the "what to cut" side of tailoring later.
- *
- * @param {unknown} parsedResume
- * @param {unknown} parsedJD
- * @returns {string[]}
- */
-export function findUnusedResumeSkills(parsedResume, parsedJD) {
-  const keywords = collectJDKeywords(parsedJD);
-  const jdKeys = new Set(keywords.map((k) => normaliseSkill(k.keyword)));
-
-  // A resume skill counts as "used" if the JD names it or any of its synonyms.
-  const jdGroups = new Set(
-    keywords.map((k) => canonicalise(k.keyword)).filter(Boolean).map(normaliseSkill)
-  );
-
-  return collectResumeSkills(parsedResume).filter((skill) => {
-    const key = normaliseSkill(skill);
-    if (jdKeys.has(key)) return false;
-
-    const canonical = canonicalise(skill);
-    return !(canonical && jdGroups.has(normaliseSkill(canonical)));
-  });
-}
-
-/** Exposed so the manual tests can assert the map loaded. */
-export const SYNONYM_GROUP_COUNT = SKILL_SYNONYM_GROUPS.length;

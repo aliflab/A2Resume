@@ -9,10 +9,7 @@
 
 const STORAGE_KEY = 'a2resume_api_keys';
 
-/**
- * The stored shape is fixed at all five providers even though only gemini and
- * openai are wired into aiService.js today, so the format never has to change.
- */
+/** The stored shape is always all five providers, so the format never has to change. */
 export const PROVIDER_IDS = ['openai', 'claude', 'deepseek', 'kimi', 'gemini'];
 
 const emptyKeys = () => Object.fromEntries(PROVIDER_IDS.map((id) => [id, '']));
@@ -59,19 +56,6 @@ export function setApiKey(provider, value) {
 /** @param {string} provider */
 export function clearApiKey(provider) {
   setApiKey(provider, '');
-}
-
-export function clearAllApiKeys() {
-  try {
-    localStorage.removeItem(STORAGE_KEY);
-  } catch {
-    // Storage unavailable; nothing to clear.
-  }
-}
-
-/** @param {string} provider @returns {boolean} */
-export function hasApiKey(provider) {
-  return getApiKey(provider) !== '';
 }
 
 /**

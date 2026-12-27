@@ -87,14 +87,14 @@ import { EXCLUSION_CATEGORIES, normalisePhrase } from './jdKeywordExclusions.js'
 
 const isPlainObject = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 
-/**
- * Warning kinds, most serious first. The page renders them separately because
+/*
+ * Warning kinds, most serious first: `fabricated-name`, `fabricated-skill`,
+ * `excluded-language`. The page renders them separately because
  * they are not the same problem: `fabricated-*` means the letter may contain a
  * claim that is not true, `excluded-language` means it parrots the posting's
  * perks back as if they were a qualification. Conflating them would let a real
  * fabrication hide inside a list of style notes.
  */
-export const WARNING_KINDS = ['fabricated-name', 'fabricated-skill', 'excluded-language'];
 
 // ---------------------------------------------------------------------------
 // The source vocabulary
@@ -138,8 +138,6 @@ const KNOWN_SKILL_TERMS = (() => {
   for (const group of SKILL_SYNONYM_GROUPS) for (const term of asArray(group)) if (term) terms.add(term);
   return [...terms].sort((a, b) => b.length - a.length);
 })();
-
-export const KNOWN_SKILL_TERM_COUNT = KNOWN_SKILL_TERMS.length;
 
 // ---------------------------------------------------------------------------
 // Named things in the letter

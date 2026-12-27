@@ -4,7 +4,6 @@ import { createBrowserRouter } from 'react-router';
 import App from './App.jsx';
 import LazyPage from './components/LazyPage.jsx';
 import Landing from './pages/Landing.jsx';
-import Workspace from './pages/Workspace.jsx';
 import InputPage from './pages/InputPage.jsx';
 import Analyze from './pages/Analyze.jsx';
 import Export from './pages/Export.jsx';
@@ -37,10 +36,7 @@ export const router = createBrowserRouter([
     element: <App />,
     children: [
       { index: true, element: <Landing /> },
-      // Step 1 of the wizard. Workspace stays routed at /app until it has
-      // real content of its own.
       { path: 'input', element: <InputPage /> },
-      { path: 'app', element: <Workspace /> },
       { path: 'analyze', element: <Analyze /> },
       {
         path: 'tailor',

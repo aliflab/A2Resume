@@ -270,19 +270,3 @@ export function findWeakVerbs(bullet) {
 
   return found.sort((a, b) => a.index - b.index);
 }
-
-/**
- * A ready-to-show rewrite hint for the first weak phrase in a bullet.
- *
- * @param {unknown} bullet
- * @returns {string|null}
- */
-export function suggestReplacement(bullet) {
-  const [first] = findWeakVerbs(bullet);
-  if (!first) return null;
-
-  return `"${first.phrase}" -> ${first.suggestions.slice(0, 3).join(', ')}`;
-}
-
-/** Total distinct strong verbs catalogued. Handy for a sanity check. */
-export const STRONG_VERB_COUNT = STRONG_ACTION_VERBS.length;

@@ -99,9 +99,7 @@ function sampleJDs() {
     {
       jobTitle: 'Senior Backend Engineer',
       company: 'Nimbus',
-      location: 'London',
-      seniority: 'Senior',
-      employmentType: 'Full-time',
+      experienceLevel: 'Senior',
       atsKeywords: { high: ['Go', 'Kubernetes'], medium: ['PostgreSQL'], low: [] },
       requiredSkills: ['5+ years of backend engineering'],
       preferredSkills: [],
@@ -110,9 +108,7 @@ function sampleJDs() {
     {
       jobTitle: 'Platform Engineer',
       company: 'Cirrus',
-      location: 'Remote',
-      seniority: 'Mid',
-      employmentType: 'Full-time',
+      experienceLevel: 'Mid',
       atsKeywords: { high: ['Kubernetes', 'Terraform'], medium: ['Go'], low: [] },
       requiredSkills: [],
       preferredSkills: [],
@@ -121,9 +117,7 @@ function sampleJDs() {
     {
       jobTitle: 'Frontend Engineer',
       company: 'Stratus',
-      location: 'Berlin',
-      seniority: 'Mid',
-      employmentType: 'Full-time',
+      experienceLevel: 'Mid',
       atsKeywords: { high: ['React', 'TypeScript'], medium: ['GraphQL'], low: ['CSS'] },
       requiredSkills: [],
       preferredSkills: [],
@@ -240,7 +234,7 @@ export function testOffline() {
 
     // --- what gets stored, and what deliberately does not ------------------
     const jdSummary = summariseJD(jds[0]);
-    check('summariseJD keeps the fields a row renders', jdSummary.jobTitle === 'Senior Backend Engineer' && jdSummary.company === 'Nimbus' && jdSummary.location === 'London');
+    check('summariseJD keeps the fields a row renders', jdSummary.jobTitle === 'Senior Backend Engineer' && jdSummary.company === 'Nimbus' && jdSummary.experienceLevel === 'Senior');
     check('summariseJD keeps atsKeywords, the authority a re-score would need', jdSummary.atsKeywords.high.join() === 'Go,Kubernetes');
     check('summariseJD DROPS responsibilities and requirement clauses -- ten full parses is storage nobody reads', !('responsibilities' in jdSummary) && !('requiredSkills' in jdSummary));
     check('summariseJD tolerates junk', typeof summariseJD(null).jobTitle === 'string' && Array.isArray(summariseJD('x').atsKeywords.high));

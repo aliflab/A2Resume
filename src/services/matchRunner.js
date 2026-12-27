@@ -59,9 +59,6 @@ const isPlainObject = (value) => Boolean(value) && typeof value === 'object' && 
  */
 export const MAX_POSTINGS = 10;
 
-/** Statuses a posting moves through. `pending` -> `running` -> `done` | `failed`. */
-export const POSTING_STATUSES = ['pending', 'running', 'done', 'failed'];
-
 let seq = 0;
 
 /**
@@ -158,9 +155,7 @@ export function summariseJD(parsedJD) {
   return {
     jobTitle: asString(jd.jobTitle).trim(),
     company: asString(jd.company).trim(),
-    location: asString(jd.location).trim(),
-    employmentType: asString(jd.employmentType).trim(),
-    seniority: asString(jd.seniority).trim(),
+    experienceLevel: asString(jd.experienceLevel).trim(),
     atsKeywords: { high: list(keywords.high), medium: list(keywords.medium), low: list(keywords.low) },
   };
 }
@@ -434,8 +429,9 @@ export async function runMatchBatch({
         posting,
         // `describeError` lives in utils and is React-free, but importing it
         // here would make this service depend on user-facing copy. The page
-        // describes the error; this records what was thrown.
-        error: { message: err?.message ?? 'This posting could not be read.', code: err?.code ?? null },
+        // describes the error; this records what was thrown, and by whom: a
+        // merged batch can hold a failure from another provider's run.
+        error: { message: err?.message ?? 'This posting could not be read.', code: err?.code ?? null, provider },
         index,
       });
       results.push(row);

@@ -575,7 +575,7 @@ function buildRecommendations(breakdown, gap, input) {
     recs.push({
       severity: 'suggestion',
       criterion: 'keywordDensity',
-      text: `${partials.length} high-priority keyword${partials.length === 1 ? '' : 's'} only matched by synonym: ${partials.slice(0, 5).map((k) => `${k.keyword} (you wrote "${k.matchedVia}")`).join(', ')}. An ATS matching literally will miss these -- use the job description's exact wording where it is honest to.`,
+      text: `${partials.length} high-priority keyword${partials.length === 1 ? '' : 's'} only matched by a synonym or by singular/plural: ${partials.slice(0, 5).map((k) => `${k.keyword} (you wrote "${k.matchedVia}")`).join(', ')}. An ATS matching literally will miss these -- use the job description's exact wording where it is honest to.`,
     });
   }
   const stuffed = asArray(at('keywordDensity').detail?.stuffed);

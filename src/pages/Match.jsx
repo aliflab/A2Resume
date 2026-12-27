@@ -565,6 +565,7 @@ const STATUS_LABEL = { pending: 'Waiting', running: 'Reading...', done: 'Done', 
 function MatchRow({ row, rank, onRemove, disabled }) {
   const [open, setOpen] = useState(false);
   const failed = row.error !== null && row.error !== undefined;
+  const failure = failed ? describeAiFailure({ ...row.error, code: row.error.code ?? 'unknown' }) : null;
   const score = row.score;
   const topMissing = topMissingKeywords(row.gap, 3);
   const top = rank === 0 && !failed && score && gradeTone(score) === 'good';
@@ -577,7 +578,7 @@ function MatchRow({ row, rank, onRemove, disabled }) {
         <div className="match__row-main">
           <h3 className="match__row-title">{row.label}</h3>
           <p className="muted match__row-meta">
-            {[row.jd?.company, row.jd?.location, row.jd?.seniority].filter(Boolean).join(' · ') ||
+            {[row.jd?.company, row.jd?.experienceLevel].filter(Boolean).join(' · ') ||
               (failed ? 'Not read' : 'No company given in the posting')}
             {row.url && (
               <>
@@ -592,7 +593,8 @@ function MatchRow({ row, rank, onRemove, disabled }) {
 
           {failed ? (
             <p className="inline-status inline-status--error">
-              {row.error?.message ?? 'This posting could not be read.'}
+              {failure.message}
+              {failure.hint && ` ${failure.hint}`}
             </p>
           ) : (
             <p className="match__row-missing">
