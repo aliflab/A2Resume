@@ -7,14 +7,16 @@ import Icon from '../components/Icon.jsx';
 import EmptyState from '../components/ui/EmptyState.jsx';
 import ErrorNotice from '../components/ui/ErrorNotice.jsx';
 import PageHeader from '../components/ui/PageHeader.jsx';
+import ProviderPicker, { useProvider } from '../components/ui/ProviderPicker.jsx';
 import ScoreRing from '../components/ui/ScoreRing.jsx';
 import Spinner from '../components/ui/Spinner.jsx';
 import WorkingLine from '../components/ui/WorkingLine.jsx';
+import { useCancel } from '../components/ui/useCancel.js';
 import { gradeTone } from '../components/ui/scoreBands.js';
 import { tailorResumeWithAI } from '../services/resumeTailor.js';
 import { compareScores, describeScoreChange } from '../services/currentResume.js';
 import { describeManualEdits, locateChange } from '../services/tailoredEdits.js';
-import { getApiKey, getKeyPresence } from '../services/apiKeyService.js';
+import { getApiKey } from '../services/apiKeyService.js';
 import { PROVIDER_LABELS } from '../services/aiService.js';
 import { describeError } from '../utils/errorMessages.js';
 
@@ -34,14 +36,6 @@ import { describeError } from '../utils/errorMessages.js';
 
 const asArray = (v) => (Array.isArray(v) ? v : []);
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
-
-function safePresence() {
-  try {
-    return getKeyPresence();
-  } catch {
-    return {};
-  }
-}
 
 export default function Tailor() {
   const { state, dispatch } = useApp();
@@ -63,10 +57,12 @@ export default function Tailor() {
     ? compareScores(state.originalAtsScore, state.atsScore, state.originalGapAnalysis, state.gapAnalysis)
     : null;
 
-  const provider = state.settings?.provider ?? state.sources?.provider ?? null;
-  const hasKey = provider ? Boolean(safePresence()[provider]) : false;
+  const providerChoice = useProvider();
+  const { provider } = providerChoice;
+  const { begin, cancel } = useCancel();
 
-  const run = useCallback(async () => {
+  const run = async () => {
+    const signal = begin();
     setBusy(true);
     setError(null);
     try {
@@ -75,17 +71,18 @@ export default function Tailor() {
         setError({ message: `No API key stored for ${PROVIDER_LABELS[provider] ?? provider}.`, isAuth: true });
         return;
       }
-      const result = await tailorResumeWithAI(resume, parsedJD, gapAnalysis, { provider, apiKey });
+      const result = await tailorResumeWithAI(resume, parsedJD, gapAnalysis, { provider, apiKey, signal });
       // Stamped with the JD it was built against. A new Input run started
       // while this was in flight replaces parsedJD, and the reducer then
       // refuses the pass instead of scoring it against the wrong posting.
       dispatch({ type: ACTIONS.SET_TAILORED_RESUME, payload: { ...result, parsedJD } });
     } catch (err) {
+      if (err?.name === 'AbortError') return;
       setError(describeError(err, { provider }));
     } finally {
       setBusy(false);
     }
-  }, [dispatch, gapAnalysis, parsedJD, provider, resume]);
+  };
 
   const discard = useCallback(() => {
     dispatch({ type: ACTIONS.CLEAR_TAILORING });
@@ -151,33 +148,37 @@ export default function Tailor() {
             </ul>
           </div>
           <div>
-            {!provider || !hasKey ? (
+            {!provider ? (
               <p className="inline-status inline-status--error">
                 This needs an AI provider. <Link to="/settings">Add a key in Settings</Link>.
               </p>
             ) : (
-              <button
-                type="button"
-                className="button button--primary button--lg"
-                onClick={run}
-                disabled={busy}
-                aria-busy={busy || undefined}
-              >
-                {busy && <Spinner />}
-                {busy ? 'Improving…' : 'Tailor my resume'}
-                {!busy && <Icon name="arrowRight" size={18} />}
-              </button>
+              <>
+                <ProviderPicker {...providerChoice} disabled={busy} />
+                <button
+                  type="button"
+                  className="button button--primary button--lg"
+                  onClick={run}
+                  disabled={busy}
+                  aria-busy={busy || undefined}
+                >
+                  {busy && <Spinner />}
+                  {busy ? 'Improving…' : 'Tailor my resume'}
+                  {!busy && <Icon name="arrowRight" size={18} />}
+                </button>
+              </>
             )}
           </div>
           {busy && (
             <WorkingLine
               label={`Improving relevant sections with ${PROVIDER_LABELS[provider] ?? provider}…`}
               detail="This usually takes under a minute. Your original resume is not touched."
+              onCancel={cancel}
             />
           )}
           {error && (
             <div style={{ gridColumn: '1 / -1' }}>
-              <ErrorNotice compact error={error} onRetry={hasKey ? run : undefined} />
+              <ErrorNotice compact error={error} onRetry={provider ? run : undefined} />
             </div>
           )}
         </section>

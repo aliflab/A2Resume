@@ -112,6 +112,13 @@ function describeAiError(err, provider) {
         retryable: false,
       };
 
+    case 'quota':
+      return {
+        message: `Your ${who} account has no credit left, or has reached its spending limit.`,
+        hint: `Check billing on your ${who} account, or pick a different provider. Waiting will not fix it.`,
+        retryable: false,
+      };
+
     case 'rate_limit':
       return {
         message: `${who} is rate-limiting your key. It retried a few times and kept getting turned away.`,

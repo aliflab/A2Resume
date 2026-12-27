@@ -27,8 +27,9 @@ export function useElapsed() {
  *   an honest "we cannot say how far along this is".
  * - `showElapsed`: seconds so far, for waits with no measurable progress, so a
  *   long AI call reads as work rather than a hang.
+ * - `onCancel`: adds a Cancel button, for a call made with `useCancel()`.
  */
-export default function WorkingLine({ label, detail, progress, showElapsed = true }) {
+export default function WorkingLine({ label, detail, progress, showElapsed = true, onCancel }) {
   const elapsed = useElapsed();
   const determinate = typeof progress === 'number' && Number.isFinite(progress);
   const pct = determinate ? Math.max(0, Math.min(100, progress * 100)) : 0;
@@ -50,6 +51,14 @@ export default function WorkingLine({ label, detail, progress, showElapsed = tru
         </span>
       ) : (
         <span className="progress-bar" aria-hidden="true" />
+      )}
+      {onCancel && (
+        <span className="loading-line__cancel">
+          <span className="loading-line__detail">Leaving this page cancels it.</span>
+          <button type="button" className="button button--sm" onClick={onCancel}>
+            Cancel
+          </button>
+        </span>
       )}
     </div>
   );

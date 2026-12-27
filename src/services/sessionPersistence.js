@@ -148,7 +148,7 @@ export const SESSION_VERSION = 1;
  * run (CLEAR_ANALYSIS) or Start over (RESET). A session saved before versioning
  * existed has no stamp and loads as 'unversioned', i.e. older than any build.
  */
-export const ARTEFACT_VERSION = 3;
+export const ARTEFACT_VERSION = 4;
 
 /**
  * Rough per-origin localStorage budget. Browsers differ and count UTF-16 code
@@ -161,6 +161,7 @@ export const TYPICAL_QUOTA_CHARS = 5_000_000;
 const PERSISTED_FIELDS = {
   resumeText: 'string',
   resume: 'object',
+  fidelityWarnings: 'array',
   jobDescription: 'string',
   parsedJD: 'object',
   gapAnalysis: 'object',

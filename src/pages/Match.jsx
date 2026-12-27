@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
 
 import { ACTIONS, useApp } from '../context/AppContext.jsx';
-import { getApiKey, getKeyPresence } from '../services/apiKeyService.js';
+import { getApiKey } from '../services/apiKeyService.js';
 import { PROVIDER_LABELS } from '../services/aiService.js';
 import { selectCurrentResume } from '../services/currentResume.js';
 import { fetchJobDescriptionFromUrl } from '../services/jdScraper.js';
@@ -23,10 +23,12 @@ import KeywordCoverage from '../components/analysis/KeywordCoverage.jsx';
 import Icon from '../components/Icon.jsx';
 import ErrorNotice from '../components/ui/ErrorNotice.jsx';
 import PageHeader from '../components/ui/PageHeader.jsx';
+import ProviderPicker, { useProvider } from '../components/ui/ProviderPicker.jsx';
 import ScoreRing from '../components/ui/ScoreRing.jsx';
 import FetchProgress from '../components/ui/FetchProgress.jsx';
 import Spinner from '../components/ui/Spinner.jsx';
 import WorkingLine from '../components/ui/WorkingLine.jsx';
+import { useCancel } from '../components/ui/useCancel.js';
 import { gradeTone } from '../components/ui/scoreBands.js';
 
 /**
@@ -56,14 +58,6 @@ import { gradeTone } from '../components/ui/scoreBands.js';
 
 const asArray = (v) => (Array.isArray(v) ? v : []);
 
-function safePresence() {
-  try {
-    return getKeyPresence();
-  } catch {
-    return {};
-  }
-}
-
 export default function Match() {
   const { state, dispatch } = useApp();
   const { raw: resume, source: resumeSource } = selectCurrentResume(state);
@@ -83,8 +77,9 @@ export default function Match() {
   const [pasteLabel, setPasteLabel] = useState('');
   const [confirmingClear, setConfirmingClear] = useState(false);
 
-  const provider = state.settings?.provider ?? state.sources?.provider ?? null;
-  const hasKey = provider ? Boolean(safePresence()[provider]) : false;
+  const providerChoice = useProvider();
+  const { provider } = providerChoice;
+  const { begin, cancel } = useCancel();
 
   const runnable = postings.filter(isRunnablePosting);
   const full = postings.length >= MAX_POSTINGS;
@@ -167,6 +162,7 @@ export default function Match() {
 
   // --- the run ---------------------------------------------------------------
   async function run() {
+    const signal = begin();
     setRunning(true);
     setRunError(null);
     setProgress({ phase: 'start', index: 0, total: runnable.length });
@@ -181,26 +177,30 @@ export default function Match() {
         resume,
         provider,
         apiKey,
+        signal,
         onProgress: (event) => setProgress(event),
       });
-      dispatch({ type: ACTIONS.SET_MATCH_RESULTS, payload: result });
+      if (result.results.length > 0) dispatch({ type: ACTIONS.SET_MATCH_RESULTS, payload: result });
+      if (signal.aborted) return; // cancelled: whatever was scored first is kept
       // Same merge the reducer just did: how many earlier scores it held on to.
       const kept = mergeMatchBatch(batch, result, postings).results.filter((r) => r.score).length - result.completed;
       const keptNote = kept > 0 ? ` ${kept} earlier result${kept === 1 ? ' was' : 's were'} kept.` : '';
-      if (result.aborted) {
-        setRunError({
-          message: `Stopped after ${result.completed + result.failed} of ${runnable.length}. The provider rejected the key, so the remaining postings would have failed the same way.${keptNote}`,
-          isAuth: true,
-        });
-      } else if (kept > 0 && result.failed > 0) {
-        // The kept row shows its old score, so the failure has to be said here.
-        const { error } = result.results.find((r) => r.error);
-        const described = describeAiFailure({ code: error.code ?? 'unknown', message: error.message, provider });
-        setRunError({
-          ...described,
-          title: `${result.failed} of ${runnable.length} postings could not be scored this time`,
-          message: `${described.message}${keptNote}`,
-        });
+      const failure = result.results.filter((r) => r.error).at(-1)?.error;
+      if (failure && (result.aborted || kept > 0)) {
+        // A kept row shows its old score, so the failure has to be said here.
+        const described = describeAiFailure({ code: failure.code ?? 'unknown', message: failure.message, provider });
+        setRunError(
+          result.aborted
+            ? {
+                ...described,
+                message: `Stopped after ${result.completed + result.failed} of ${runnable.length}, because the rest would have failed the same way. ${described.message}${keptNote}`,
+              }
+            : {
+                ...described,
+                title: `${result.failed} of ${runnable.length} postings could not be scored this time`,
+                message: `${described.message}${keptNote}`,
+              }
+        );
       }
     } catch (err) {
       setRunError(describeError(err, { provider }));
@@ -252,7 +252,7 @@ export default function Match() {
         </p>
       )}
 
-      {stale === true && <StaleBanner count={results.length} mixed={batch.resumeFingerprint === MIXED_RESUMES} onRerun={run} running={running} canRun={Boolean(resume) && hasKey} />}
+      {stale === true && <StaleBanner count={results.length} mixed={batch.resumeFingerprint === MIXED_RESUMES} onRerun={run} running={running} canRun={Boolean(resume && provider)} />}
 
       <div className="workspace workspace--aside">
         <div className="stack">
@@ -498,12 +498,13 @@ export default function Match() {
                   <p className="inline-status inline-status--error">
                     Scoring needs a resume. <Link to="/input">Run step 1</Link> first.
                   </p>
-                ) : !provider || !hasKey ? (
+                ) : !provider ? (
                   <p className="inline-status inline-status--error">
                     This needs an AI provider. <Link to="/settings">Add a key in Settings</Link>.
                   </p>
                 ) : (
                   <>
+                    <ProviderPicker {...providerChoice} disabled={running} />
                     <p className="actions">
                       <button
                         type="button"
@@ -518,7 +519,7 @@ export default function Match() {
                           : `Match ${runnable.length} posting${runnable.length === 1 ? '' : 's'}`}
                       </button>
                     </p>
-                    {running && <BatchProgress progress={progress} postings={runnable} />}
+                    {running && <BatchProgress progress={progress} postings={runnable} onCancel={cancel} />}
                   </>
                 )}
               </>
@@ -537,7 +538,7 @@ export default function Match() {
  * runMatchBatch's onProgress, and the name of the one being read. Each posting
  * is one AI call, so the bar moves in real steps rather than pretending.
  */
-function BatchProgress({ progress, postings }) {
+function BatchProgress({ progress, postings, onCancel }) {
   const total = progress?.total || postings.length || 1;
   const index = progress?.index ?? 0;
   const finished = index + (progress?.phase === 'done' || progress?.phase === 'failed' ? 1 : 0);
@@ -548,6 +549,7 @@ function BatchProgress({ progress, postings }) {
       label={current ? `Reading ${current}…` : 'Starting…'}
       detail={`${finished} of ${total} scored`}
       progress={finished / total}
+      onCancel={onCancel}
     />
   );
 }

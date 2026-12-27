@@ -29,6 +29,7 @@ and Match need a key. Scoring, the hand editor, Designer and PDF export run loca
 | `npm run build` | Production build into `dist/` |
 | `npm run preview` | Serve the built `dist/` |
 | `npm run lint` | oxlint (zero warnings) |
+| `npm test` | Offline test suites, no key or network needed. Vercel runs them before each build |
 
 Routing is client-side, so any static host must fall back to `index.html` for unknown paths.
 `vercel.json` does this for Vercel.

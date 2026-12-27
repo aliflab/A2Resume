@@ -237,6 +237,9 @@ export function testOffline() {
     check('exclusions: posting trait language is reported', perkResult.warnings.some((w) => w.kind === 'excluded-language' && w.term === 'positive attitude'), perkResult.warnings);
     check('exclusions: but it does NOT make the letter "ungrounded" -- a style note is not a fabrication', perkResult.grounded === true && fabricationWarnings(perkResult).length === 0);
 
+    const short = "Since joining Acme I've shipped it, and I'd do it again. There I’m trusted, so I’ll say so.";
+    check('no false positive: I\'ve, I\'m, I\'d and I\'ll are not names, straight or curly', extractNamedTerms(short).map((t) => t.term).join() === 'Acme', extractNamedTerms(short));
+
     // --- degradation -------------------------------------------------------
     for (const [label, args] of [
       ['no letter', ['', resume, jd]],

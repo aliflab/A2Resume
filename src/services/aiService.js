@@ -61,6 +61,19 @@ const MAX_ATTEMPTS_429 = 3;
  *          which is exactly what must keep surfacing.
  */
 const OVERLOADED_STATUSES = new Set([503, 529]);
+
+/**
+ * No money on the account. OpenAI and Kimi send it as a 429, which looks like
+ * rate limiting but never clears by waiting; DeepSeek sends 402; Claude sends
+ * a 400 that only its message sets apart.
+ */
+const QUOTA_CODES = new Set(['insufficient_quota', 'exceeded_current_quota_error', 'billing_error']);
+const isOutOfCredit = (status, body) =>
+  status === 402 ||
+  QUOTA_CODES.has(body?.error?.code) ||
+  QUOTA_CODES.has(body?.error?.type) ||
+  /credit balance is too low/i.test(body?.error?.message ?? '');
+
 const BACKOFF_BASE_MS = 600;
 const BACKOFF_MAX_MS = 8_000;
 
@@ -69,7 +82,7 @@ const BACKOFF_MAX_MS = 8_000;
 // ---------------------------------------------------------------------------
 
 /**
- * @typedef {'auth'|'bad_request'|'rate_limit'|'server'|'timeout'|'network'|'parse'|'no_model'|'blocked'|'unknown'} AiErrorCode
+ * @typedef {'auth'|'quota'|'bad_request'|'rate_limit'|'server'|'timeout'|'network'|'parse'|'no_model'|'blocked'|'unknown'} AiErrorCode
  */
 
 export class AiError extends Error {
@@ -661,6 +674,10 @@ async function runWithFallback({ provider, apiKey, models, timeoutMs, buildArgs,
       }
 
       const detail = spec.errorMessage(body, rawText);
+
+      if (isOutOfCredit(status, body)) {
+        throw new AiError('quota', `${spec.label} says this account has no credit left.`, { ...ctx, status });
+      }
 
       // Capacity fallback: this model is up but full, so try the next one
       // rather than failing the whole call. Bounded by the ordered list --

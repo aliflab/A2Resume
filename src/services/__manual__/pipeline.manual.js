@@ -135,6 +135,35 @@ const CHANGES = [
 // The scenario, through the real reducer
 // ---------------------------------------------------------------------------
 
+/** The parser's "this word was not in your resume" warnings reach the store, and leave with the resume. */
+export async function testFidelityOffline() {
+  const { appReducer, initialState, ACTIONS } = await import('../../context/AppContext.jsx');
+  const { runAnalysisPipeline } = await import('../analysisPipeline.js');
+  const replies = [{ name: 'Jane', summary: 'Worked in retail.' }, { jobTitle: 'Clerk' }];
+  const original = globalThis.fetch;
+  globalThis.fetch = async () =>
+    new Response(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(replies.shift()) } }] }));
+  let state = initialState;
+  try {
+    await runAnalysisPipeline({
+      resumeText: 'Jane\nWorked in logistics.',
+      jdText: 'Clerk wanted.',
+      provider: 'openai',
+      apiKey: 'test',
+      onResult: (key, value, extra) => {
+        if (key === 'resume') state = appReducer(state, { type: ACTIONS.SET_RESUME, payload: value, ...extra });
+      },
+    });
+  } finally {
+    globalThis.fetch = original;
+  }
+  const stored = state.fidelityWarnings?.[0]?.unsupportedWords.join() === 'retail';
+  const cleared = appReducer(state, { type: ACTIONS.CLEAR_ANALYSIS }).fidelityWarnings === null;
+  console.log(`  ${stored ? 'PASS' : 'FAIL'} a swapped word is stored with the resume`);
+  console.log(`  ${cleared ? 'PASS' : 'FAIL'} a new run clears it`);
+  return stored && cleared;
+}
+
 /** @returns {Promise<boolean>} */
 export async function testScenario() {
   failed = 0;

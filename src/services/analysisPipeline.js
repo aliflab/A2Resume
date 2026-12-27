@@ -34,8 +34,9 @@ import { calculateATSScore } from './atsScorer.js';
  * @param {string} args.provider Provider id.
  * @param {string} args.apiKey The user's key for that provider.
  * @param {(stage: StageId) => void} [args.onStage] Fired as each step starts.
- * @param {(key: string, value: unknown) => void} [args.onResult] Fired as each
- *   step finishes, with the artefact it produced. This is the hook the page
+ * @param {(key: string, value: unknown, extra?: { fidelityWarnings: object[] }) => void} [args.onResult] Fired as each
+ *   step finishes, with the artefact it produced and, for the resume, the
+ *   lines that may have been altered while it was read. This is the hook the page
  *   uses to dispatch into AppContext incrementally, so a later failure still
  *   leaves the earlier results on screen.
  * @param {(event: { stage: StageId, provider: string, fromModel: string, toModel: string, attempt: number, of: number, reason: string }) => void} [args.onModelFallback]
@@ -94,7 +95,7 @@ export async function runAnalysisPipeline({
     fenced: resumeResult.fenced,
     salvaged: resumeResult.salvaged,
   };
-  onResult?.('resume', resumeResult.data);
+  onResult?.('resume', resumeResult.data, { fidelityWarnings: resumeResult.fidelityWarnings });
 
   // --- 2. Job description ---------------------------------------------------
   abortIfCancelled();

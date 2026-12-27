@@ -162,7 +162,7 @@ const BOILERPLATE = new Set(
     'january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september',
     'october', 'november', 'december',
     'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday',
-    'i', 'my', 'me',
+    'i', 'my', 'me', "i've", "i'm", "i'd", "i'll",
   ].map((s) => s.toLowerCase())
 );
 
@@ -223,7 +223,7 @@ export function extractNamedTerms(text) {
 
       // A run may be boilerplate wrapped around a real name ("Dear Nimbus
       // Data"), so boilerplate words are dropped rather than the whole run.
-      const words = term.split(/\s+/).filter((word) => !BOILERPLATE.has(word.toLowerCase()));
+      const words = term.split(/\s+/).filter((word) => !BOILERPLATE.has(word.toLowerCase().replace(/’/g, "'")));
       if (words.length === 0) continue;
 
       // The uninformative first word, when this run opens its sentence.

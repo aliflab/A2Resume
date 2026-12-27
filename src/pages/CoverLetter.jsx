@@ -2,7 +2,7 @@ import { Component, Suspense, lazy, useCallback, useMemo, useState } from 'react
 import { Link } from 'react-router';
 
 import { ACTIONS, useApp } from '../context/AppContext.jsx';
-import { getApiKey, getKeyPresence } from '../services/apiKeyService.js';
+import { getApiKey } from '../services/apiKeyService.js';
 import { PROVIDER_LABELS } from '../services/aiService.js';
 import { selectCurrentResume } from '../services/currentResume.js';
 import { describeError } from '../utils/errorMessages.js';
@@ -30,9 +30,11 @@ import EmptyState from '../components/ui/EmptyState.jsx';
 import ErrorNotice from '../components/ui/ErrorNotice.jsx';
 import PageHeader from '../components/ui/PageHeader.jsx';
 import PreviewSkeleton from '../components/ui/PreviewSkeleton.jsx';
+import ProviderPicker, { useProvider } from '../components/ui/ProviderPicker.jsx';
 import ScoreRing from '../components/ui/ScoreRing.jsx';
 import Spinner from '../components/ui/Spinner.jsx';
 import WorkingLine from '../components/ui/WorkingLine.jsx';
+import { useCancel } from '../components/ui/useCancel.js';
 import { gradeTone, gradeVerdict } from '../components/ui/scoreBands.js';
 
 /**
@@ -77,14 +79,6 @@ import { gradeTone, gradeVerdict } from '../components/ui/scoreBands.js';
 
 const PdfPreview = lazy(() => import('../components/export/PdfPreview.jsx'));
 
-function safePresence() {
-  try {
-    return getKeyPresence();
-  } catch {
-    return {};
-  }
-}
-
 export default function CoverLetter() {
   const { state, dispatch } = useApp();
   const { raw: resume, source } = selectCurrentResume(state);
@@ -97,8 +91,9 @@ export default function CoverLetter() {
   const [error, setError] = useState(null);
   const [copyStatus, setCopyStatus] = useState(null);
 
-  const provider = state.settings?.provider ?? state.sources?.provider ?? null;
-  const hasKey = provider ? Boolean(safePresence()[provider]) : false;
+  const providerChoice = useProvider();
+  const { provider } = providerChoice;
+  const { begin, cancel } = useCancel();
   const stale = isCoverLetterStale(letter, resume, parsedJD);
 
   const normalised = useMemo(
@@ -127,6 +122,7 @@ export default function CoverLetter() {
   }
 
   async function generate() {
+    const signal = begin();
     setBusy(true);
     setError(null);
     try {
@@ -135,9 +131,10 @@ export default function CoverLetter() {
         setError({ message: `No API key stored for ${PROVIDER_LABELS[provider] ?? provider}.`, isAuth: true });
         return;
       }
-      const result = await generateCoverLetter(resume, parsedJD, { tone, length, provider, apiKey });
+      const result = await generateCoverLetter(resume, parsedJD, { tone, length, provider, apiKey, signal });
       dispatch({ type: ACTIONS.SET_COVER_LETTER, payload: result });
     } catch (err) {
+      if (err?.name === 'AbortError') return;
       setError(describeError(err, { provider }));
     } finally {
       setBusy(false);
@@ -217,34 +214,38 @@ export default function CoverLetter() {
               </div>
             </fieldset>
 
-            {!provider || !hasKey ? (
+            {!provider ? (
               <p className="inline-status inline-status--error">
                 This needs an AI provider. <Link to="/settings">Add a key in Settings</Link>.
               </p>
             ) : (
-              <p className="actions">
-                <button
-                  type="button"
-                  className="button button--primary button--lg"
-                  onClick={generate}
-                  disabled={busy}
-                  aria-busy={busy || undefined}
-                >
-                  {busy && <Spinner />}
-                  {busy ? 'Writing your letter...' : letter ? 'Write a new letter' : 'Write my cover letter'}
-                </button>
-                {letter && <span className="muted">This replaces the letter below, including any edits you made.</span>}
-              </p>
+              <>
+                <ProviderPicker {...providerChoice} disabled={busy} />
+                <p className="actions">
+                  <button
+                    type="button"
+                    className="button button--primary button--lg"
+                    onClick={generate}
+                    disabled={busy}
+                    aria-busy={busy || undefined}
+                  >
+                    {busy && <Spinner />}
+                    {busy ? 'Writing your letter...' : letter ? 'Write a new letter' : 'Write my cover letter'}
+                  </button>
+                  {letter && <span className="muted">This replaces the letter below, including any edits you made.</span>}
+                </p>
+              </>
             )}
 
             {busy && (
               <WorkingLine
                 label={`Writing from your resume with ${PROVIDER_LABELS[provider] ?? provider}…`}
                 detail="Then every company and tool it names is checked against your resume."
+                onCancel={cancel}
               />
             )}
 
-            {error && <ErrorNotice compact error={error} onRetry={hasKey ? generate : undefined} />}
+            {error && <ErrorNotice compact error={error} onRetry={provider ? generate : undefined} />}
           </section>
 
           {!letter && busy && <LetterSkeleton />}

@@ -13,6 +13,7 @@ import Icon from '../Icon.jsx';
  */
 const TITLES = {
   auth: 'Your API key was rejected',
+  quota: 'Your account is out of credit',
   rate_limit: 'The provider is busy right now',
   no_model: 'No available model on this key',
   timeout: 'The provider took too long to answer',

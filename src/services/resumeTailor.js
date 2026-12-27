@@ -576,6 +576,7 @@ export function collectTargetKeywords(gapAnalysis) {
  * @param {string} options.apiKey
  * @param {string} [options.model]
  * @param {number} [options.timeoutMs]
+ * @param {AbortSignal} [options.signal] Cancels the request; the call then throws AbortError.
  * @returns {Promise<{
  *   resume: object,
  *   changesLog: Array<object>,
@@ -589,7 +590,7 @@ export async function tailorResumeWithAI(
   parsedResume,
   parsedJD,
   gapAnalysis,
-  { provider, apiKey, model, timeoutMs, effort, onModelFallback } = {}
+  { provider, apiKey, model, timeoutMs, effort, onModelFallback, signal } = {}
 ) {
   const resume = asObject(parsedResume);
   if (Object.keys(resume).length === 0) {
@@ -631,6 +632,7 @@ Return the edited resume under "resume", and every change you made under "change
     timeoutMs: timeoutMs ?? TAILOR_TIMEOUT_MS,
     effort: effort ?? TAILOR_EFFORT,
     onModelFallback,
+    signal,
   });
 
   const data = asObject(result.data);

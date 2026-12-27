@@ -370,6 +370,9 @@ export function mergeMatchBatch(previous, next, postings) {
 // The run
 // ---------------------------------------------------------------------------
 
+/** Failures of the account, not of one posting. */
+const ACCOUNT_ERRORS = new Set(['auth', 'quota']);
+
 /**
  * Parse and score every posting, in order.
  *
@@ -412,7 +415,7 @@ export async function runMatchBatch({
     onProgress?.({ phase: 'start', id: posting.id, index, total: queue.length });
 
     try {
-      const parsed = await parseJobDescriptionWithAI(posting.text, { provider, apiKey, model });
+      const parsed = await parseJobDescriptionWithAI(posting.text, { provider, apiKey, model, signal });
       const parsedJD = asObject(parsed.data);
       // Pure and free, both of them. Only the parse above costs anything.
       const gap = analyzeCompetencyGaps(resume, parsedJD);
@@ -421,6 +424,12 @@ export async function runMatchBatch({
       results.push(row);
       onProgress?.({ phase: 'done', id: posting.id, index, total: queue.length, result: row });
     } catch (err) {
+      // Cancelled, not failed: keep the rows already paid for and stop.
+      if (err?.name === 'AbortError') {
+        aborted = true;
+        break;
+      }
+
       const row = buildFailedResult({
         posting,
         // `describeError` lives in utils and is React-free, but importing it
@@ -432,13 +441,13 @@ export async function runMatchBatch({
       results.push(row);
       onProgress?.({ phase: 'failed', id: posting.id, index, total: queue.length, result: row, error: err });
 
-      // An auth failure will fail identically for every remaining posting, so
+      // A rejected key or an empty account will fail identically for every remaining posting, so
       // continuing would burn the rest of the batch on the same rejection and
       // report it as though each posting were individually broken. Every other
       // error is posting-specific and the loop carries on.
-      if (stopOnAuthError && err?.code === 'auth') {
+      if (stopOnAuthError && ACCOUNT_ERRORS.has(err?.code)) {
         aborted = true;
-        onProgress?.({ phase: 'aborted', reason: 'auth', index, total: queue.length });
+        onProgress?.({ phase: 'aborted', reason: err.code, index, total: queue.length });
         break;
       }
     }

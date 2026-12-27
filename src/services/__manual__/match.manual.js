@@ -368,6 +368,32 @@ export function testOffline() {
         check(`runMatchBatch refuses to spend anything: ${label}`, threw);
       }
 
+      // The real runner, with only the provider's answers faked.
+      const realFetch = globalThis.fetch;
+      const answer = (jd) => new Response(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(jd) } }] }));
+      try {
+        let calls = 0;
+        const cancel = new AbortController();
+        globalThis.fetch = async (_url, { signal }) => {
+          calls += 1;
+          if (calls === 1) return answer(jds[0]);
+          setTimeout(() => cancel.abort(), 10);
+          return new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)));
+        };
+        const stopped = await runMatchBatch({ postings: three, resume, provider: 'openai', apiKey: 'test', signal: cancel.signal });
+        check('cancel: stops the request in flight, keeps what was scored, reports no failure', calls === 2 && stopped.results.length === 1 && stopped.completed === 1 && stopped.failed === 0, { calls, rows: stopped.results.length });
+
+        calls = 0;
+        globalThis.fetch = async () => {
+          calls += 1;
+          return new Response(JSON.stringify({ error: { code: 'insufficient_quota' } }), { status: 429 });
+        };
+        const broke = await runMatchBatch({ postings: three, resume, provider: 'openai', apiKey: 'test' });
+        check('no credit: the batch stops at the first posting', calls === 1 && broke.aborted === true && broke.results[0].error.code === 'quota', { calls });
+      } finally {
+        globalThis.fetch = realFetch;
+      }
+
       // --- persistence -----------------------------------------------------
       if (typeof localStorage !== 'undefined') {
         const backup = localStorage.getItem(RAW_KEY);

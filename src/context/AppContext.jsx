@@ -48,6 +48,13 @@ export const initialState = {
   /** Parsed resume object from parseResumeWithAI. Any key may be absent. */
   resume: null,
 
+  /**
+   * Lines holding words the source text never had, from the parser's
+   * transcription check: `{ path, text, unsupportedWords }[]`. For the user to
+   * read on Analyze; nothing else reads it.
+   */
+  fidelityWarnings: null,
+
   /** Raw job description text, however it was obtained. */
   jobDescription: '',
   /** Parsed JD object from parseJobDescriptionWithAI. Any key may be absent. */
@@ -344,7 +351,8 @@ function reduce(state, action) {
     case ACTIONS.SET_RESUME_TEXT:
       return { ...state, resumeText: action.payload };
     case ACTIONS.SET_RESUME:
-      return { ...state, resume: action.payload };
+      // The warnings are about this exact parse, so they arrive and go with it.
+      return { ...state, resume: action.payload, fidelityWarnings: action.fidelityWarnings ?? null };
     case ACTIONS.SET_JOB_DESCRIPTION:
       return { ...state, jobDescription: action.payload };
     case ACTIONS.SET_PARSED_JD:
@@ -695,6 +703,7 @@ function reduce(state, action) {
       return {
         ...state,
         resume: null,
+        fidelityWarnings: null,
         parsedJD: null,
         gapAnalysis: null,
         atsScore: null,
@@ -824,6 +833,7 @@ export function AppProvider({ children }) {
   const {
     resumeText,
     resume,
+    fidelityWarnings,
     jobDescription,
     parsedJD,
     gapAnalysis,
@@ -855,6 +865,7 @@ export function AppProvider({ children }) {
     const slice = {
       resumeText,
       resume,
+      fidelityWarnings,
       jobDescription,
       parsedJD,
       gapAnalysis,
@@ -879,7 +890,7 @@ export function AppProvider({ children }) {
     // change savedAt, wake that tab, and the two would bounce writes forever.
     if (fromOtherTab && PERSISTED_FIELD_NAMES.every((field) => slice[field] === fromOtherTab[field])) return;
     saveSession(slice);
-  }, [resumeText, resume, jobDescription, parsedJD, gapAnalysis, atsScore, originalGapAnalysis, originalAtsScore, tailoredResume, changesLog, tailorCorrections, tailorManualEdits, draftEdits, coverLetter, matchPostings, matchResults, sources, settings, provenance]);
+  }, [resumeText, resume, fidelityWarnings, jobDescription, parsedJD, gapAnalysis, atsScore, originalGapAnalysis, originalAtsScore, tailoredResume, changesLog, tailorCorrections, tailorManualEdits, draftEdits, coverLetter, matchPostings, matchResults, sources, settings, provenance]);
 
   // Dev-only handle for the __manual__ runners, which have to compare the live
   // store against storage across a reload, and to stand in for an action the

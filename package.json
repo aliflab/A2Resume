@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "lint": "oxlint"
+    "lint": "oxlint",
+    "test": "node scripts/test.mjs"
   },
   "dependencies": {
     "@react-pdf/renderer": "^4.9.0",

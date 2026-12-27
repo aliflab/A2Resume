@@ -1,17 +1,18 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 
 import { useApp, ACTIONS, PIPELINE_STAGES } from '../context/AppContext.jsx';
 import { fetchJobDescriptionFromUrl } from '../services/jdScraper.js';
 import { MAX_FILE_SIZE } from '../utils/uploadLimits.js';
 import { runAnalysisPipeline } from '../services/analysisPipeline.js';
-import { getKeyPresence, getApiKey, PROVIDER_IDS } from '../services/apiKeyService.js';
-import { SUPPORTED_PROVIDERS, PROVIDER_LABELS } from '../services/aiService.js';
+import { getApiKey } from '../services/apiKeyService.js';
+import { PROVIDER_LABELS } from '../services/aiService.js';
 import { describeError, describeModelFallback } from '../utils/errorMessages.js';
 import { describeManualEdits } from '../services/tailoredEdits.js';
 import Icon from '../components/Icon.jsx';
 import ErrorNotice from '../components/ui/ErrorNotice.jsx';
 import PageHeader from '../components/ui/PageHeader.jsx';
+import ProviderPicker, { useProvider } from '../components/ui/ProviderPicker.jsx';
 import FetchProgress from '../components/ui/FetchProgress.jsx';
 import Spinner from '../components/ui/Spinner.jsx';
 import { useElapsed } from '../components/ui/WorkingLine.jsx';
@@ -26,15 +27,12 @@ import { useElapsed } from '../components/ui/WorkingLine.jsx';
  *
  * KEY HANDLING
  * ------------
- * This page never reads, writes, or caches a key value. `getKeyPresence()`
- * (booleans only) drives which providers are offered, and `getApiKey()` is
+ * This page never reads, writes, or caches a key value. `useProvider()`
+ * (key presence as booleans only) drives which providers are offered, and `getApiKey()` is
  * called once at submit and handed straight to the pipeline. Nothing about
  * which providers exist or whether one is usable is decided here -- that is
  * `apiKeyService` and `aiService` respectively.
  */
-
-/** Providers the AI layer supports *and* the key store knows about. */
-const KNOWN_PROVIDERS = SUPPORTED_PROVIDERS.filter((id) => PROVIDER_IDS.includes(id));
 
 const formatBytes = (b) => `${(b / (1024 * 1024)).toFixed(0)} MB`;
 
@@ -69,40 +67,13 @@ export default function InputPage() {
   const [urlAttempts, setUrlAttempts] = useState([]);
 
   // --- Provider -------------------------------------------------------------
-  // Read once per mount. Settings lives on another route, so a change there
-  // means a remount on the way back; re-reading on every render would just be
-  // a localStorage hit per keystroke.
-  const [presence, setPresence] = useState(() => safeKeyPresence());
-  const availableProviders = useMemo(
-    () => KNOWN_PROVIDERS.filter((id) => presence[id]),
-    [presence]
-  );
-  const [chosenProvider, setProvider] = useState(() => state.settings?.provider ?? null);
+  const providerChoice = useProvider();
+  const { provider } = providerChoice;
   // The latest model-fallback event of the current AI step, or null. Page-local
   // on purpose: transient progress detail, only shown by this page's stage
   // list, and cleared whenever the stage changes -- a fallback during the
   // resume parse says nothing about the job-description parse after it.
   const [modelFallback, setModelFallback] = useState(null);
-
-  // Derived during render rather than synced by an effect: the effective
-  // provider is the user's choice while it remains usable, otherwise the first
-  // one that is. A key removed in Settings therefore cannot leave a stale
-  // selection pointing at a provider with no key.
-  const provider =
-    chosenProvider && availableProviders.includes(chosenProvider)
-      ? chosenProvider
-      : availableProviders[0] ?? null;
-
-  // A key added in another tab, or in Settings before this page was mounted.
-  useEffect(() => {
-    const refresh = () => setPresence(safeKeyPresence());
-    window.addEventListener('focus', refresh);
-    window.addEventListener('storage', refresh);
-    return () => {
-      window.removeEventListener('focus', refresh);
-      window.removeEventListener('storage', refresh);
-    };
-  }, []);
 
   // --- Run state ------------------------------------------------------------
   const status = state.ui?.status ?? 'idle';
@@ -246,7 +217,7 @@ export default function InputPage() {
           onModelFallback: setModelFallback,
           // Dispatched per step, so a failure at step 3 still leaves steps 1
           // and 2 in the store for the next page to show.
-          onResult: (key, value) => dispatch({ type: RESULT_ACTIONS[key], payload: value }),
+          onResult: (key, value, extra) => dispatch({ type: RESULT_ACTIONS[key], payload: value, ...extra }),
         });
 
         dispatch({ type: ACTIONS.SET_STAGE, payload: null });
@@ -268,7 +239,7 @@ export default function InputPage() {
     [canRun, dispatch, jdText, jdUrl, navigate, provider, resumeFileName, resumeText]
   );
 
-  const noProviders = availableProviders.length === 0;
+  const noProviders = !provider;
   const pasteRef = useRef(null);
   const missing = [resumeText.trim() === '' && 'your resume', jdText.trim() === '' && 'the job description'].filter(Boolean);
 
@@ -517,19 +488,7 @@ export default function InputPage() {
               </span>
             </p>
           ) : (
-            <div className="run-bar__provider">
-              <label htmlFor="provider" className="field-label">
-                AI provider
-              </label>
-              <select id="provider" value={provider ?? ''} onChange={(e) => setProvider(e.target.value)}>
-                {availableProviders.map((id) => (
-                  <option key={id} value={id}>
-                    {PROVIDER_LABELS[id] ?? id}
-                  </option>
-                ))}
-              </select>
-              <Link to="/settings">Manage providers</Link>
-            </div>
+            <ProviderPicker {...providerChoice} />
           )}
 
           <div className="run-bar__go">
@@ -554,15 +513,6 @@ const RESULT_ACTIONS = {
   gapAnalysis: ACTIONS.SET_GAP_ANALYSIS,
   atsScore: ACTIONS.SET_ATS_SCORE,
 };
-
-/** localStorage can throw in private modes; an unreadable store means no keys. */
-function safeKeyPresence() {
-  try {
-    return getKeyPresence();
-  } catch {
-    return {};
-  }
-}
 
 // ---------------------------------------------------------------------------
 // Presentational bits

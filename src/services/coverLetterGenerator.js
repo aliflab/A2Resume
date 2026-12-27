@@ -458,12 +458,13 @@ ${byPriority || '(none listed)'}`;
  * @param {string} options.apiKey
  * @param {string} [options.model]
  * @param {number} [options.timeoutMs]
+ * @param {AbortSignal} [options.signal] Cancels the request; the call then throws AbortError.
  * @returns {Promise<object>} the `coverLetter` slice, ready to dispatch
  */
 export async function generateCoverLetter(
   currentResume,
   parsedJD,
-  { tone = DEFAULT_TONE, length = DEFAULT_LENGTH, provider, apiKey, model, timeoutMs, effort, onModelFallback } = {}
+  { tone = DEFAULT_TONE, length = DEFAULT_LENGTH, provider, apiKey, model, timeoutMs, effort, onModelFallback, signal } = {}
 ) {
   const resume = asObject(currentResume);
   if (Object.keys(resume).length === 0) {
@@ -494,6 +495,7 @@ Every employer, tool, skill and outcome you mention must come from that resume j
     timeoutMs: timeoutMs ?? COVER_LETTER_TIMEOUT_MS,
     effort: effort ?? COVER_LETTER_EFFORT,
     onModelFallback,
+    signal,
   });
 
   const body = assembleLetterBody(result.data, resume);

@@ -81,6 +81,21 @@ export async function testOffline() {
     const stopped = await call({ signal: cancel.signal });
     check('cancelling mid-reply is a cancel, not a timeout', stopped === 'AbortError', stopped);
 
+    for (const [provider, status, error] of [
+      ['openai', 429, { code: 'insufficient_quota' }],
+      ['kimi', 429, { type: 'exceeded_current_quota_error' }],
+      ['deepseek', 402, { message: 'Insufficient Balance' }],
+      ['claude', 400, { message: 'Your credit balance is too low to access the Anthropic API.' }],
+    ]) {
+      let requests = 0;
+      globalThis.fetch = async () => {
+        requests += 1;
+        return new Response(JSON.stringify({ error }), { status });
+      };
+      const code = await call({ provider });
+      check(`${provider}: no credit stops after one request and says so`, code === 'quota' && requests === 1, { code, requests });
+    }
+
     for (const provider of SUPPORTED_PROVIDERS) {
       let body = null;
       globalThis.fetch = async (_url, init) => {

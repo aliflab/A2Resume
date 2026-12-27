@@ -168,6 +168,7 @@ function existingSkills(parsedResume) {
  * @param {string} options.apiKey
  * @param {string} [options.model] Pin one model, skipping the fallback list.
  * @param {number} [options.timeoutMs]
+ * @param {AbortSignal} [options.signal] Cancels the request; the call then throws AbortError.
  * @returns {Promise<{
  *   suggestions: Array<{ skill: string, sourceText: string, confidence: 'high'|'medium'|'low', anchored: boolean }>,
  *   dropped: Array<{ skill: string, reason: string }>,
@@ -176,7 +177,7 @@ function existingSkills(parsedResume) {
  *   evidenceLines: number
  * }>}
  */
-export async function inferSkillsFromExperience(parsedResume, { provider, apiKey, model, timeoutMs, effort, onModelFallback } = {}) {
+export async function inferSkillsFromExperience(parsedResume, { provider, apiKey, model, timeoutMs, effort, onModelFallback, signal } = {}) {
   const evidence = collectInferenceEvidence(parsedResume);
 
   if (evidence.text.trim() === '') {
@@ -200,6 +201,7 @@ ${evidence.text}
     timeoutMs: timeoutMs ?? DEFAULT_TIMEOUT_MS,
     effort: effort ?? SKILL_INFERENCE_EFFORT,
     onModelFallback,
+    signal,
   });
 
   const { suggestions, dropped } = validateSuggestions(asObject(result.data).suggestions, {

@@ -7,14 +7,16 @@ import Icon from '../components/Icon.jsx';
 import EmptyState from '../components/ui/EmptyState.jsx';
 import ErrorNotice from '../components/ui/ErrorNotice.jsx';
 import PageHeader from '../components/ui/PageHeader.jsx';
+import ProviderPicker, { useProvider } from '../components/ui/ProviderPicker.jsx';
 import ScoreRing from '../components/ui/ScoreRing.jsx';
+import { useCancel } from '../components/ui/useCancel.js';
 import Spinner from '../components/ui/Spinner.jsx';
 import WorkingLine from '../components/ui/WorkingLine.jsx';
 import { band, gradeTone, gradeVerdict } from '../components/ui/scoreBands.js';
 import { CRITERION_LABELS } from '../services/atsScorer.js';
 import { compareScores, describeScoreChange, selectCurrentResume } from '../services/currentResume.js';
 import { inferSkillsFromExperience, shouldOfferSkillInference } from '../services/skillInference.js';
-import { getApiKey, getKeyPresence } from '../services/apiKeyService.js';
+import { getApiKey } from '../services/apiKeyService.js';
 import { PROVIDER_LABELS } from '../services/aiService.js';
 import { describeError } from '../utils/errorMessages.js';
 import { loadTailor, prefetch } from '../routeChunks.js';
@@ -112,6 +114,8 @@ export default function Analyze() {
 
       {atsScore?.isFallback && <FallbackBanner atsScore={atsScore} />}
 
+      <FidelityNotice warnings={asArray(state.fidelityWarnings)} />
+
       {atsScore && <ScoreHero atsScore={atsScore} gap={gapAnalysis} parsedJD={state.parsedJD} />}
 
       <SkillInferenceGate />
@@ -169,6 +173,44 @@ function FallbackBanner({ atsScore }) {
           which is why the score is out of {atsScore.scoreableMax} rather than {atsScore.maxScore}.
         </p>
       )}
+    </div>
+  );
+}
+
+const PART_LABELS = { summary: 'Summary', experience: 'Experience', projects: 'Projects', education: 'Education' };
+
+/**
+ * Lines the AI may have reworded while copying the resume. Only the user can
+ * tell a swapped industry from a harmless repair, so each line is shown whole.
+ */
+function FidelityNotice({ warnings }) {
+  const valid = warnings.filter((w) => typeof w?.text === 'string' && Array.isArray(w.unsupportedWords));
+  if (valid.length === 0) return null;
+  const one = valid.length === 1;
+  return (
+    <div className="notice notice--warn" role="status">
+      <p>
+        <strong>
+          The AI may have changed {valid.length} line{one ? '' : 's'} while reading your resume.
+        </strong>{' '}
+        {one ? 'It uses' : 'They use'} words that are not in the text you gave it.
+      </p>
+      <details open={valid.length <= 5}>
+        <summary>Check {one ? 'this line' : 'these lines'}</summary>
+        <ul>
+          {valid.map((w, i) => (
+            <li key={`${w.path}-${i}`}>
+              {PART_LABELS[String(w.path).split(/[.[]/)[0]] ?? 'Resume'}: &ldquo;{w.text}&rdquo;{' '}
+              <span className="muted">
+                Not in your resume: <strong>{w.unsupportedWords.join(', ')}</strong>
+              </span>
+            </li>
+          ))}
+        </ul>
+      </details>
+      <p className="muted">
+        If something is wrong, run step 1 again, or correct it by hand on Tailor before you export.
+      </p>
     </div>
   );
 }
@@ -464,12 +506,14 @@ function SkillInferenceGate() {
   const [error, setError] = useState(null);
   const [merged, setMerged] = useState(null); // { skills, alsoTailored, scoreBefore } after a merge
 
-  const provider = state.settings?.provider ?? state.sources?.provider ?? null;
-  const hasKey = provider ? !!safePresence()[provider] : false;
+  const providerChoice = useProvider();
+  const { provider } = providerChoice;
+  const { begin, cancel } = useCancel();
 
   const offer = shouldOfferSkillInference(resume);
 
-  const run = useCallback(async () => {
+  const run = async () => {
+    const signal = begin();
     setBusy(true);
     setError(null);
     try {
@@ -478,16 +522,17 @@ function SkillInferenceGate() {
         setError({ message: `No API key stored for ${PROVIDER_LABELS[provider] ?? provider}.`, isAuth: true });
         return;
       }
-      const result = await inferSkillsFromExperience(resume, { provider, apiKey });
+      const result = await inferSkillsFromExperience(resume, { provider, apiKey, signal });
       setSuggestions(result.suggestions);
       setDropped(result.dropped);
       setDecisions({});
     } catch (err) {
+      if (err?.name === 'AbortError') return;
       setError(describeError(err, { provider }));
     } finally {
       setBusy(false);
     }
-  }, [provider, resume]);
+  };
 
   const approved = useMemo(
     () => asArray(suggestions).filter((s) => decisions[s.skill] === 'approved'),
@@ -581,12 +626,13 @@ function SkillInferenceGate() {
 
       {!suggestions && (
         <>
-          {!provider || !hasKey ? (
+          {!provider ? (
             <p className="inline-status inline-status--error">
               This needs an AI provider. <Link to="/settings">Add a key in Settings</Link>.
             </p>
           ) : (
             <>
+              <ProviderPicker {...providerChoice} disabled={busy} />
               <p className="actions">
                 <button type="button" className="button button--primary" onClick={run} disabled={busy} aria-busy={busy || undefined}>
                   {busy && <Spinner />}
@@ -597,11 +643,12 @@ function SkillInferenceGate() {
                 <WorkingLine
                   label={`Reading your experience with ${PROVIDER_LABELS[provider] ?? provider}…`}
                   detail="Each suggestion has to quote a line from your resume, or it is dropped."
+                  onCancel={cancel}
                 />
               )}
             </>
           )}
-          {error && <ErrorNotice compact error={error} onRetry={hasKey ? run : undefined} />}
+          {error && <ErrorNotice compact error={error} onRetry={provider ? run : undefined} />}
         </>
       )}
 
@@ -685,10 +732,3 @@ function SkillInferenceGate() {
   );
 }
 
-function safePresence() {
-  try {
-    return getKeyPresence();
-  } catch {
-    return {};
-  }
-}

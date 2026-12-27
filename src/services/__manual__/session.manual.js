@@ -72,6 +72,7 @@ function liveState() {
 const SAMPLE = {
   resumeText: 'Jane Doe\nEngineer',
   resume: { name: 'Jane Doe', experience: [{ company: 'Acme', bullets: ['Built things'] }] },
+  fidelityWarnings: null,
   jobDescription: 'We want an engineer.',
   parsedJD: { jobTitle: 'Engineer', atsKeywords: { high: ['Go'], medium: [], low: [] } },
   gapAnalysis: { matchRate: 0.5 },
