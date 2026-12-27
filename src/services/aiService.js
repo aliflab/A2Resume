@@ -14,8 +14,10 @@
 // Tunables
 // ---------------------------------------------------------------------------
 
-export const DEFAULT_TIMEOUT_MS = 20_000;
-export const TEST_TIMEOUT_MS = 8_000;
+// Both cover the whole reply, not just its first byte: a provider that thinks
+// first can send headers at once and the answer much later.
+export const DEFAULT_TIMEOUT_MS = 60_000;
+export const TEST_TIMEOUT_MS = 30_000;
 
 /**
  * How hard the model should think, as a per-CALL hint. Each caller picks one
@@ -99,10 +101,6 @@ function backoffDelay(attempt) {
   return Math.round(Math.random() * ceiling);
 }
 
-/**
- * fetch() with an AbortController deadline, normalising abort/network faults.
- * @returns {Promise<{ status: number, ok: boolean, body: any, rawText: string }>}
- */
 /** What a caller's cancel throws: a plain AbortError, never an AiError, so it is never shown as a failure. */
 function cancelled() {
   const err = new Error('Request cancelled.');
@@ -110,6 +108,11 @@ function cancelled() {
   return err;
 }
 
+/**
+ * fetch() with one deadline over the request AND its body, normalising
+ * abort/network faults.
+ * @returns {Promise<{ status: number, ok: boolean, body: any, rawText: string }>}
+ */
 async function fetchWithTimeout(url, init, timeoutMs, ctx, cancelSignal) {
   if (cancelSignal?.aborted) throw cancelled();
   const controller = new AbortController();
@@ -118,32 +121,31 @@ async function fetchWithTimeout(url, init, timeoutMs, ctx, cancelSignal) {
   cancelSignal?.addEventListener('abort', onCancel);
 
   let response;
+  let rawText;
   try {
     response = await fetch(url, { ...init, signal: controller.signal });
+    rawText = await response.text();
   } catch (err) {
-    cancelSignal?.removeEventListener('abort', onCancel);
     if (cancelSignal?.aborted) throw cancelled();
-    if (err?.name === 'AbortError') {
+    // An error status already says what went wrong, with or without its body.
+    if (response && !response.ok) rawText = '';
+    else if (controller.signal.aborted) {
       throw new AiError('timeout', `${ctx.provider} timed out after ${timeoutMs}ms.`, {
         ...ctx,
         cause: err,
       });
+    } else {
+      throw new AiError('network', `Could not reach ${ctx.provider}. Check your connection.`, {
+        ...ctx,
+        cause: err,
+      });
     }
-    throw new AiError('network', `Could not reach ${ctx.provider}. Check your connection.`, {
-      ...ctx,
-      cause: err,
-    });
   } finally {
     clearTimeout(timer);
-  }
-
-  let rawText;
-  try {
-    rawText = await response.text().catch(() => '');
-  } finally {
     cancelSignal?.removeEventListener('abort', onCancel);
   }
   if (cancelSignal?.aborted) throw cancelled();
+
   let body = null;
   try {
     body = rawText ? JSON.parse(rawText) : null;
@@ -824,7 +826,9 @@ export async function testConnection({ provider, apiKey }) {
       buildArgs: {
         userPrompt: 'Reply with {"ok":true}',
         schema: { type: 'object', properties: { ok: { type: 'boolean' } } },
-        maxOutputTokens: 16,
+        // Room for models that think before answering: at 16 they spent it all
+        // on thinking and a good key looked broken.
+        maxOutputTokens: 1024,
         // A key check needs no reasoning at all.
         effort: 'low',
       },

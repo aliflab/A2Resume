@@ -39,6 +39,8 @@ import {
   describePosting,
   isMatchStale,
   isRunnablePosting,
+  mergeMatchBatch,
+  MIXED_RESUMES,
   rankMatchResults,
   removeMatchResult,
   runMatchBatch,
@@ -523,6 +525,24 @@ export async function testReducer() {
     check('results: NOT in RESCORING_ACTIONS -- Match reads the resume and writes nothing back', !RESCORING_ACTIONS.includes('SET_MATCH_RESULTS') && !RESCORING_ACTIONS.includes('SET_MATCH_POSTINGS') && !RESCORING_ACTIONS.includes('REMOVE_MATCH_RESULT'));
     check('results: a malformed payload changes nothing', appReducer(withResults, { type: ACTIONS.SET_MATCH_RESULTS, payload: null }) === withResults && appReducer(withResults, { type: ACTIONS.SET_MATCH_RESULTS, payload: { nope: 1 } }) === withResults);
     check('results: with no resume a late-landing batch is refused', appReducer({ ...initialState }, { type: ACTIONS.SET_MATCH_RESULTS, payload: batch }).matchResults === null);
+
+    // --- a re-run never costs a score already paid for ---------------------
+    const authFail = { ...batch, results: [buildFailedResult({ posting: postings[0], error: { message: 'x', code: 'auth' } })], ranAt: 'later', completed: 0, failed: 1, aborted: true };
+    const rerun = appReducer(withResults, { type: ACTIONS.SET_MATCH_RESULTS, payload: authFail }).matchResults;
+    check('re-run: a rejected key keeps every earlier score', JSON.stringify(rerun.results) === JSON.stringify(batch.results) && rerun.completed === 3 && rerun.failed === 0 && rerun.ranAt === batch.ranAt);
+    check('re-run: even for a posting removed since', mergeMatchBatch(batch, authFail, postings.slice(0, 1)).results.length === 3);
+    check('re-run: a full success replaces the batch outright', mergeMatchBatch(batch, { ...batch, ranAt: 'later' }, postings).ranAt === 'later');
+    check('first run: failures are shown, nothing to keep', mergeMatchBatch(null, authFail, postings) === authFail);
+    const byId = (b, i) => b.results.find((r) => r.id === postings[i].id);
+    const fresh = { ...byId(batch, 0), label: 'fresh' };
+    const partial = { ...batch, results: [fresh, buildFailedResult({ posting: postings[1], error: 'x' })], completed: 1, failed: 1 };
+    const partMerged = mergeMatchBatch(batch, partial, postings);
+    check('re-run: new score used; failed and unreached postings keep theirs', byId(partMerged, 0) === fresh && byId(partMerged, 1) === byId(batch, 1) && byId(partMerged, 2) === byId(batch, 2) && partMerged.completed === 3 && partMerged.failed === 0);
+    check('re-run: a posting removed since is dropped once something was scored', mergeMatchBatch(batch, partial, postings.slice(0, 2)).results.length === 2);
+    check('re-run: same resume, still fresh', isMatchStale(partMerged, resume) === false);
+    const changed = { ...resume, summary: 'Changed.' };
+    const mixed = mergeMatchBatch(batch, { ...partial, resumeFingerprint: fingerprint(changed) }, postings);
+    check('re-run: rows from two resumes read as stale against both', mixed.resumeFingerprint === MIXED_RESUMES && isMatchStale(mixed, changed) === true && isMatchStale(mixed, resume) === true);
 
     // --- removing one ------------------------------------------------------
     const target = batch.results[1];

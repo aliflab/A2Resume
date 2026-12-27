@@ -24,6 +24,83 @@ const USER_PROMPT = 'What is the capital of Japan and its population in millions
 const mask = (key) => (key ? `${key.slice(0, 4)}…${key.slice(-2)} (${key.length} chars)` : '(unset)');
 
 /**
+ * Time limits, broken replies and the key test, with `fetch` stubbed. No key,
+ * no network; also runs under Node.
+ */
+export async function testOffline() {
+  const results = [];
+  const check = (name, ok, detail) => {
+    results.push(Boolean(ok));
+    console.log(`  ${ok ? 'PASS' : 'FAIL'} ${name}`, ok ? '' : (detail ?? ''));
+  };
+  const original = globalThis.fetch;
+  const REPLY = JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: '{"ok":true}' } }] });
+
+  /** Headers arrive at once; `write` then drives the body. Aborting breaks the body, as in a real fetch. */
+  const stub = (status, write) => {
+    globalThis.fetch = async (_url, { signal }) =>
+      new Response(
+        new ReadableStream({
+          start(controller) {
+            signal.addEventListener('abort', () => controller.error(signal.reason));
+            write(controller);
+          },
+        }),
+        { status }
+      );
+  };
+  const send = (controller, text) => {
+    controller.enqueue(new TextEncoder().encode(text));
+    controller.close();
+  };
+  const call = (options) =>
+    callStructured({ provider: 'deepseek', apiKey: 'test', userPrompt: 'x', timeoutMs: 100, ...options }).then(
+      (r) => r.data,
+      (err) => err.code ?? err.name
+    );
+
+  try {
+    stub(200, () => {});
+    const stalled = await Promise.race([call(), new Promise((r) => setTimeout(r, 1000, 'still waiting'))]);
+    check('a reply that starts and then stalls times out', stalled === 'timeout', stalled);
+
+    stub(200, (c) => setTimeout(send, 30, c, REPLY));
+    check('a slow reply inside the limit still works', (await call())?.ok === true);
+
+    stub(200, (c) => c.error(new TypeError('network error')));
+    const dropped = await call();
+    check('a connection lost mid-reply is a network error, not a bad answer', dropped === 'network', dropped);
+
+    stub(401, (c) => c.error(new TypeError('network error')));
+    const rejected = await call();
+    check('a rejected key is still reported as one when its body is lost', rejected === 'auth', rejected);
+
+    stub(200, () => {});
+    const cancel = new AbortController();
+    setTimeout(() => cancel.abort(), 20);
+    const stopped = await call({ signal: cancel.signal });
+    check('cancelling mid-reply is a cancel, not a timeout', stopped === 'AbortError', stopped);
+
+    for (const provider of SUPPORTED_PROVIDERS) {
+      let body = null;
+      globalThis.fetch = async (_url, init) => {
+        body = JSON.parse(init.body);
+        return new Response('{}', { status: 400 });
+      };
+      await testConnection({ provider, apiKey: 'test' });
+      const limit = body.max_completion_tokens ?? body.max_tokens ?? body.generationConfig?.maxOutputTokens;
+      check(`${provider}: the key test leaves room to think`, limit >= 1024, limit);
+    }
+  } finally {
+    globalThis.fetch = original;
+  }
+
+  const failed = results.filter((ok) => !ok).length;
+  console.log(failed ? `FAIL: ${failed}/${results.length}` : `PASS: ${results.length}/${results.length}`);
+  return failed === 0;
+}
+
+/**
  * Run both checks against one provider.
  * @param {'gemini'|'openai'|'deepseek'|'kimi'|'claude'} provider
  * @param {string} apiKey

@@ -15,7 +15,7 @@ import {
 import { storageKey } from '../services/storageService.js';
 import { fingerprint } from '../utils/artefactFingerprint.js';
 import { normaliseSkill } from '../utils/skillSynonyms.js';
-import { removeMatchResult } from '../services/matchRunner.js';
+import { mergeMatchBatch, removeMatchResult } from '../services/matchRunner.js';
 import {
   NEW_ENTRY_INDEX,
   applyChangeEdit,
@@ -572,7 +572,8 @@ function reduce(state, action) {
     }
 
     /**
-     * A finished batch. Requires a resume, for the same reason
+     * A finished batch, folded into the one before it so a failed posting never
+     * costs the score it already had. Requires a resume, for the same reason
      * SET_TAILORED_RESUME and SET_COVER_LETTER do: a run that finishes after
      * "Start over" emptied the store would otherwise land in an empty session,
      * be persisted, and come back on reload as scores with no resume behind them.
@@ -584,7 +585,7 @@ function reduce(state, action) {
       if (!state.resume) return state;
       const payload = action.payload;
       if (!payload || typeof payload !== 'object' || !Array.isArray(payload.results)) return state;
-      return { ...state, matchResults: payload };
+      return { ...state, matchResults: mergeMatchBatch(state.matchResults, payload, state.matchPostings) };
     }
 
     /**

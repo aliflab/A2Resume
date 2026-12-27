@@ -8,15 +8,17 @@ import { selectCurrentResume } from '../services/currentResume.js';
 import { fetchJobDescriptionFromUrl } from '../services/jdScraper.js';
 import {
   MAX_POSTINGS,
+  MIXED_RESUMES,
   createPosting,
   describePosting,
   isMatchStale,
   isRunnablePosting,
+  mergeMatchBatch,
   rankMatchResults,
   runMatchBatch,
   topMissingKeywords,
 } from '../services/matchRunner.js';
-import { describeError } from '../utils/errorMessages.js';
+import { describeAiFailure, describeError } from '../utils/errorMessages.js';
 import KeywordCoverage from '../components/analysis/KeywordCoverage.jsx';
 import Icon from '../components/Icon.jsx';
 import ErrorNotice from '../components/ui/ErrorNotice.jsx';
@@ -182,10 +184,22 @@ export default function Match() {
         onProgress: (event) => setProgress(event),
       });
       dispatch({ type: ACTIONS.SET_MATCH_RESULTS, payload: result });
+      // Same merge the reducer just did: how many earlier scores it held on to.
+      const kept = mergeMatchBatch(batch, result, postings).results.filter((r) => r.score).length - result.completed;
+      const keptNote = kept > 0 ? ` ${kept} earlier result${kept === 1 ? ' was' : 's were'} kept.` : '';
       if (result.aborted) {
         setRunError({
-          message: `Stopped after ${result.completed + result.failed} of ${runnable.length}. The provider rejected the key, so the remaining postings would have failed the same way.`,
+          message: `Stopped after ${result.completed + result.failed} of ${runnable.length}. The provider rejected the key, so the remaining postings would have failed the same way.${keptNote}`,
           isAuth: true,
+        });
+      } else if (kept > 0 && result.failed > 0) {
+        // The kept row shows its old score, so the failure has to be said here.
+        const { error } = result.results.find((r) => r.error);
+        const described = describeAiFailure({ code: error.code ?? 'unknown', message: error.message, provider });
+        setRunError({
+          ...described,
+          title: `${result.failed} of ${runnable.length} postings could not be scored this time`,
+          message: `${described.message}${keptNote}`,
         });
       }
     } catch (err) {
@@ -238,7 +252,7 @@ export default function Match() {
         </p>
       )}
 
-      {stale === true && <StaleBanner count={results.length} onRerun={run} running={running} canRun={Boolean(resume) && hasKey} />}
+      {stale === true && <StaleBanner count={results.length} mixed={batch.resumeFingerprint === MIXED_RESUMES} onRerun={run} running={running} canRun={Boolean(resume) && hasKey} />}
 
       <div className="workspace workspace--aside">
         <div className="stack">
@@ -664,12 +678,14 @@ function MatchRow({ row, rank, onRemove, disabled }) {
  * waits, the same register as Tailor's discard confirmation and the cover
  * letter's staleness notice.
  */
-function StaleBanner({ count, onRerun, running, canRun }) {
+function StaleBanner({ count, mixed, onRerun, running, canRun }) {
   return (
     <div className="notice notice--warn" role="alert">
       <p>
-        <strong>Your resume has changed since these results were scored.</strong> All {count} of them describe the
-        older version, not the resume you have now.
+        <strong>Your resume has changed since these results were scored.</strong>{' '}
+        {mixed
+          ? 'Some of them describe an older version, so the scores do not all compare fairly.'
+          : `All ${count} of them describe the older version, not the resume you have now.`}
       </p>
       <p className="muted">
         Nothing has been changed or thrown away, and the scores below are exactly what was computed at the time.

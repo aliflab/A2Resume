@@ -51,7 +51,7 @@ const isPlainObject = (value) => Boolean(value) && typeof value === 'object' && 
  *
  * Ten is a judgment call about cost, not a technical limit. At ten the user is
  * authorising ten provider calls in one click; the JD parse runs on the shared
- * 20s `DEFAULT_TIMEOUT_MS`, so a batch that hits fallbacks can take minutes of
+ * `DEFAULT_TIMEOUT_MS`, so a batch that hits fallbacks can take minutes of
  * wall time, and there is no way to show a meaningful total estimate because
  * per-call latency varies by an order of magnitude across providers. The UI
  * states the count and the cost before the run rather than hiding it behind a
@@ -325,6 +325,45 @@ export function isMatchStale(matchResults, resume) {
   const batch = asObject(matchResults);
   if (asArray(batch.results).length === 0) return null;
   return isStaleAgainst(batch.resumeFingerprint, resume);
+}
+
+/** Fingerprint of a batch whose rows were scored against different resumes. Matches no resume, so it always reads as stale. */
+export const MIXED_RESUMES = 'mixed';
+
+/**
+ * Fold a finished run into the batch before it. Every row is a paid call, so a
+ * posting that failed or was never reached this time keeps the score it had.
+ *
+ * A run that scored something replaces rows for postings no longer listed. One
+ * that scored nothing removes nothing.
+ *
+ * @param {unknown} previous the stored batch, or null
+ * @param {object} next the slice from runMatchBatch
+ * @param {unknown} postings the current postings
+ * @returns {object} `next` itself when there was nothing to keep
+ */
+export function mergeMatchBatch(previous, next, postings) {
+  const before = asObject(previous);
+  const scored = new Set(next.results.filter((r) => r?.score).map((r) => r.id));
+  const listed = new Set(asArray(postings).map((p) => p?.id));
+  const kept = asArray(before.results).filter(
+    (r) => r?.score && !scored.has(r.id) && (scored.size === 0 || listed.has(r.id))
+  );
+  if (kept.length === 0) return next;
+
+  const keptIds = new Set(kept.map((r) => r.id));
+  const results = rankMatchResults([...next.results.filter((r) => !keptIds.has(r?.id)), ...kept]);
+  const base = scored.size === 0 ? before : next;
+  return {
+    ...base,
+    results,
+    resumeFingerprint:
+      scored.size === 0 || before.resumeFingerprint === next.resumeFingerprint
+        ? before.resumeFingerprint
+        : MIXED_RESUMES,
+    completed: results.filter((r) => r.score).length,
+    failed: results.filter((r) => !r.score).length,
+  };
 }
 
 // ---------------------------------------------------------------------------
