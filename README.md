@@ -1,126 +1,199 @@
 # A2Resume
 
+**Tailor your resume to a job, in your browser, with your own AI key.**
+
 **Live app: [a2resume.vercel.app](https://a2resume.vercel.app/)**
 
-A resume tool that runs entirely in your browser. No account, no server, no upload.
+Give A2Resume your resume and a job posting. It scores how well they match, shows which keywords
+you are missing, rewrites your resume for the role, and exports a PDF that applicant tracking
+systems (ATS) can read. It can also write a cover letter and rank several jobs against your resume.
 
-Give it your resume and a job posting. It parses both, scores the resume the way an ATS would,
-shows which of the posting's keywords you match and miss, and rewrites your bullets toward the
-role without deleting a job, date or skill, and without inventing numbers. Then it exports an
-ATS-safe PDF, drafts a grounded cover letter, or ranks your resume against several postings.
+There is no account and no server. Your resume goes only to the AI provider you choose.
 
-The AI is **bring-your-own-key**. Your key is stored in your browser's `localStorage`, and
-requests go straight from your browser to the provider you chose. There is no backend, so there
-is nowhere else for your resume to go.
+![The A2Resume home page, with the four steps in the header](docs/screenshots/home.webp)
+
+<sub>The person, companies and AI replies in these screenshots are made up.</sub>
+
+## Contents
+
+- [Quick start](#quick-start)
+- [The four steps](#the-four-steps): [Input](#1-input), [Analyze](#2-analyze), [Tailor](#3-tailor), [Export](#4-export)
+- [Tools](#tools): [Match](#match), [Cover Letter](#cover-letter), [Designer](#designer)
+- [API keys and providers](#api-keys-and-providers)
+- [Privacy](#privacy)
+- [Known limits](#known-limits)
+- [Development](#development)
 
 ## Quick start
 
+Use the [live app](https://a2resume.vercel.app/), or run it yourself with Node 22.13 or newer:
+
 ```bash
+git clone https://github.com/aliflab/A2Resume.git
+cd A2Resume
 npm install
 npm run dev
 ```
 
-Open **Settings** and add an API key for at least one provider. Parsing, tailoring, cover letters
-and Match need a key. Scoring, the hand editor, Designer and PDF export run locally without one.
+Then open **Settings** and add an API key for one provider.
 
-| Script | What it does |
+| Needs a key | Works without one |
 | --- | --- |
-| `npm run dev` | Vite dev server |
-| `npm run build` | Production build into `dist/` |
-| `npm run preview` | Serve the built `dist/` |
-| `npm run lint` | oxlint (zero warnings) |
-| `npm test` | Offline test suites, no key or network needed. Vercel runs them before each build |
+| Reading your resume and the job posting | Scoring and rescoring |
+| Tailoring | Editing by hand |
+| Cover letters | Designer |
+| Match | PDF and text export |
 
-Routing is client-side, so any static host must fall back to `index.html` for unknown paths.
-`vercel.json` does this for Vercel.
+You need a key for the first run, because every later step works from the resume it reads.
 
-## Features
+## The four steps
 
-**The wizard: Input → Analyze → Tailor → Export.** Every step is a plain route you can open
-cold. A step with nothing to show says what is missing and links to the step that produces it.
+### 1. Input
 
-- **Input:** upload a PDF (extracted in-browser) or paste text, and paste a job description or
-  fetch it from a URL. Extracted text stays visible and editable.
-- **Analyze:** an ATS score out of 100 across six criteria, keyword coverage (matched / partial /
-  missing), and a caution banner when the input was too thin to score. It can also suggest skills
-  your experience shows but never names. You approve each one, with no accept-all.
-- **Tailor:** an AI rewrite whose safety rules are enforced in code, not only in the prompt. Dates,
-  employers and links are kept, and dropped entries are restored. You can then edit every block
-  by hand, add or remove whole entries, and see the score update live.
-- **Export:** four ATS-safe templates (Classic, Technical, Formal, Modern), a live preview, and
-  downloads as PDF or .txt or a copy to the clipboard.
+Upload your resume as a PDF or paste the text. Then paste the job description, or fetch it from its
+URL. Text taken from a PDF stays visible, so you can fix it before the AI reads it.
 
-**Tools**
+![The Input page, with a resume on the left and a job description on the right](docs/screenshots/input.webp)
 
-- **Designer:** accent colour and font on top of any template, including fonts you import. An
-  imported font is accepted only if text written in it reads back correctly from the PDF.
-- **Match:** scores and ranks one resume against up to ten postings. Each posting costs one AI
-  call on your key, and the page says so before you run it.
-- **Cover Letter:** tone and length options, plus a check that flags any name or tool in the
-  letter that your resume doesn't contain.
+While it runs, you see each step and which ones use the AI. You can cancel at any time.
 
-Your work is saved in your browser and restored on reload. **Start over** clears it and keeps
-your API keys.
+![Progress list: reading the resume is done, reading the job description is in progress](docs/screenshots/progress.webp)
+
+### 2. Analyze
+
+You get a score out of 100, built from six criteria. Each one explains how it is measured. The score
+is calculated in your browser, not by the AI, so the same input always gives the same score.
+
+![The Analyze page, showing a score of 72.2 out of 100 and the start of the breakdown](docs/screenshots/analyze.webp)
+
+Keywords from the posting are sorted into three groups:
+
+- **Matched:** your resume says it as written.
+- **Partial:** you said the same thing another way, such as "K8s" for "Kubernetes".
+- **Missing:** it is not in your resume.
+
+![Keyword coverage, in matched, partial and missing columns](docs/screenshots/keywords.webp)
+
+If your resume has no skills section, the app can suggest skills based on the work you describe. Each
+suggestion quotes the line it came from, and nothing is added until you approve it.
+
+![Suggested skills, each with the quoted resume line and Approve and Reject buttons](docs/screenshots/skills.webp)
+
+### 3. Tailor
+
+The AI rewrites your resume toward the posting. Then you can edit any part, add or remove entries,
+and watch the score change as you save.
+
+![The Tailor page, with the editable resume on the left and a score gain of 16.6 points on the right](docs/screenshots/tailor.webp)
+
+Every change the AI reports is listed next to the original, with its reason. You can edit it there.
+
+![Two AI changes, each showing the text before and after](docs/screenshots/changes.webp)
+
+Some rules are enforced in code, so they do not depend on the AI following instructions:
+
+- Your name, contact details, employers, dates and links are kept.
+- Jobs, projects, education and skills the AI drops are put back.
+
+The AI is also told never to invent a number, but code does not check that. **Read the changes before
+you send the resume.**
+
+### 4. Export
+
+Pick one of four templates: Classic, Technical, Formal or Modern. All of them use one column, plain
+headings and real text, so an ATS can read them. Download a PDF or a `.txt` file, or copy the text
+into an application form.
+
+![The Export page, with the template picker and a live PDF preview](docs/screenshots/export.webp)
+
+## Tools
+
+### Match
+
+Score your resume against up to ten postings and see them ranked. Each posting costs one AI call on
+your key, and the page tells you that before you run it.
+
+![The Match page, ranking three jobs by score with their top missing keywords](docs/screenshots/match.webp)
+
+### Cover Letter
+
+Choose a tone and a length, then edit the result. The app warns you if the letter names a tool,
+company or skill that your resume does not mention. Export it as a PDF or plain text.
+
+![A generated cover letter, open for editing](docs/screenshots/cover-letter.webp)
+
+### Designer
+
+Set the colour and font of your PDF on top of any template. You can use any colour, and import your
+own fonts. A font is accepted only if text written in it can be read back from a PDF correctly.
+
+![The Designer page, with the Modern template in burgundy](docs/screenshots/designer.webp)
+
+## API keys and providers
+
+A2Resume works with **Claude, OpenAI, Google Gemini, DeepSeek and Kimi**. You pay your provider
+directly for what you use. Add a key in **Settings** and test it there.
+
+![The Settings page, with one provider configured and its key hidden](docs/screenshots/settings.webp)
+
+If one of a provider's models is busy or unavailable, the app tries that provider's next model. It
+never switches to another provider by itself.
 
 ## Privacy
 
-- **No backend.** No server, API routes, serverless functions or database.
-- **No accounts.** No login, OAuth or cloud sync.
-- **`localStorage` only.**
-- **No telemetry.** No analytics, error reporting, web fonts or CDNs. The only network calls go to
-  the AI provider you configure and, if you fetch a job posting by URL, a public CORS proxy.
-- **Stored keys stay hidden.** The app never reads a stored key into the UI or renders it.
-  Settings only knows whether each provider has one.
+- **No server, accounts or tracking.** The app is static files.
+- **Your work stays in this browser.** It is saved in `localStorage` and is still there after a
+  reload. **Start over** deletes it and keeps your API keys.
+- **Your resume goes only to the AI provider you choose**, straight from your browser.
+- **Fetching a posting by URL uses public proxies.** They see the posting's address, never your
+  resume. Paste the text to avoid them.
+- **Saved keys are never shown again.** They are stored unencrypted in this browser, so anyone who
+  can use your browser profile can use them.
 
-## AI providers
+The app has system, light, dim and dark themes. The PDF stays white in all of them.
 
-| Provider | Structured output |
-| --- | --- |
-| Claude | `output_config.format` |
-| OpenAI | `json_schema`, strict |
-| Google Gemini | `responseSchema` |
-| Kimi | `json_schema`, strict |
-| DeepSeek | `json_object` (schema folded into the prompt) |
-
-Each provider has an ordered list of models. If a model is missing or overloaded, the call moves
-to the next model from the same provider. Adding a provider means adding one registry entry in
-`src/services/aiService.js`.
+![The Analyze page in the dark theme, comparing the score before and after tailoring](docs/screenshots/analyze-dark.webp)
 
 ## Known limits
 
-- **Fetching a job posting by URL.** Job boards don't allow direct browser requests, so the app
-  tries a chain of public proxies. This works on Greenhouse, Lever and Ashby and fails on
-  LinkedIn, Indeed and Glassdoor. Pasting the job description always works.
-- **CJK PDFs.** pdf.js is kept fully local, so PDFs that use predefined CJK encodings extract as
-  garbage.
-- **Unsupported characters.** The built-in PDF fonts cover Windows-1252 only. Export names any
-  character they cannot draw.
+- **The score is an estimate.** Real applicant tracking systems all work differently, so a
+  high score does not guarantee anything.
+- **Some job boards block fetching.** LinkedIn, Indeed and Glassdoor do. Pasting always works.
+- **Scanned PDFs have no text to read.** Paste the text instead. Some Chinese, Japanese and Korean
+  PDFs also come out garbled.
+- **The built-in PDF fonts cover Western European characters only.** Export names any character it
+  cannot draw. Importing a font that has those characters fixes it.
 
-## Project layout
+## Development
+
+Built with React 19, Vite, React Router, react-pdf and PDF.js.
+
+| Command | What it does |
+| --- | --- |
+| `npm run dev` | Start the dev server |
+| `npm run build` | Build into `dist/` |
+| `npm run preview` | Serve the build |
+| `npm test` | Run the offline tests. No key or network needed |
+| `npm run lint` | Run oxlint |
 
 ```
 src/
-  pages/          One component per route
-  components/     Shell, UI primitives, the Tailor editor, PDF templates
-  context/        The single useReducer + Context store
-  services/       AI, parsing, scoring, tailoring, export, persistence (React-free)
-    __manual__/   Console-run verification; not part of the build
-  utils/          Skill synonyms, action verbs, fidelity and grounding checks, error text
+  pages/          One component per page
+  components/     Shared UI, the Tailor editor and the PDF templates
+  context/        The app's single store
+  services/       AI calls, parsing, scoring, tailoring, export and saving
+    __manual__/   Tests
+  utils/          Synonyms, action verbs, accuracy checks and error text
 ```
 
-## Verification
-
-There is no test runner. Each service has a manual runner in `src/services/__manual__/`, which
-you run from the browser console with the dev server up:
-
-```js
-const a = await import('/src/services/__manual__/analysis.manual.js');
-a.testOffline();
-```
-
-`testOffline` and most other `test*` runners need no key and no network. `live*` runners change
-whatever session is loaded, so run them on test data.
+- **Tests:** `npm test` runs the suites that work without a browser. The `live...` functions in
+  `src/services/__manual__/` run from the browser console and change the loaded session, so use test
+  data.
+- **Adding a provider:** add its entry in `src/services/aiService.js` and its id in
+  `src/services/apiKeyService.js`.
+- **Deploying:** any static host works if unknown paths fall back to `index.html`. `vercel.json` does
+  this for Vercel, and runs the tests before each build.
 
 ## License
 
-MIT.
+[MIT](LICENSE)
