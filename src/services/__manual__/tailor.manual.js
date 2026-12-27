@@ -277,6 +277,33 @@ export function testMerge() {
     summarise(mergeRoles([a, role('A', 'Dev', '2015', 'old')], [role('A', 'Dev', '2015', 'old2')])),
     ['A 2021: a', 'A 2015: old2']
   );
+  const stints = [a, role('A', 'Dev', '2015', 'old')];
+  check(
+    'two stints, one dropped and the other re-dated: both keep their own bullets',
+    summarise(mergeRoles(stints, [role('A', 'Dev', 'Jan 2015', 'old2')])),
+    ['A 2021: a', 'A 2015: old']
+  );
+  check(
+    'the same with an invented role making up the count',
+    summarise(mergeRoles(stints, [role('A', 'Dev', 'Jan 2015', 'old2'), role('New', 'Chef', '2010', 'fake')])),
+    ['A 2021: a', 'A 2015: old']
+  );
+  check(
+    'two stints both re-dated keep their rewrites',
+    summarise(mergeRoles(stints, [role('A', 'Dev', 'Jan 2021', 'a2'), role('A', 'Dev', 'Jan 2015', 'old2')])),
+    ['A 2021: a2', 'A 2015: old2']
+  );
+  check(
+    'an invented role never takes the place of a dropped one',
+    summarise(mergeRoles(roles, [role('New', 'Chef', '2010', 'fake'), { ...b, bullets: ['b2'] }, c])),
+    ['A 2021: a', 'B 2019: b2', 'C 2017: c']
+  );
+  const mergeProjects = (from, to) =>
+    mergeNonDestructiveResume({ projects: from }, { projects: to }).resume.projects.map((p) => p.bullets[0]);
+  const project = (name, bullet) => ({ name, bullets: [bullet] });
+  check('unnamed projects, one dropped', mergeProjects([project('', 'p'), project('', 'q')], [project('', 'q2')]), ['p', 'q']);
+  check('a renamed project keeps its rewrite', mergeProjects([project('Ledger', 'p')], [project('Ledger API', 'p2')]), ['p2']);
+  check('an invented project is not used', mergeProjects([project('Ledger', 'p')], [project('Chatbot', 'fake')]), ['p']);
   check(
     'non-Latin employers are told apart',
     summarise(mergeRoles([role('東京', '開発', '2021', 'x'), role('大阪', '開発', '2019', 'y')], [role('大阪', '開発', '2019', 'y2')])),
@@ -296,7 +323,11 @@ export function testMerge() {
     ['email', 'phone', 'location'].map((f) => ORIGINAL.contact[f])
   );
   check('each is reported', altered.corrections.map((x) => x.type), ['name_restored', 'email_restored', 'phone_restored', 'location_restored']);
-  check('a phone the resume never had is not added', mergeNonDestructiveResume({ name: 'P' }, { name: 'P', contact: { phone: '1' } }).resume.contact.phone, '');
+  const invented = mergeNonDestructiveResume({ name: 'P' }, { name: 'P', contact: { phone: '1' } });
+  check('a phone the resume never had is not added', invented.resume.contact.phone, '');
+  check('and is reported as removed', invented.corrections, [
+    { type: 'phone_removed', detail: 'phone "1" removed: it is not in your original resume' },
+  ]);
 
   console.log('\n  non-Latin skills and categories survive');
   const worldSkills = [{ category: '言語', skills: ['機械学習', 'Python'] }, { category: 'Навыки', skills: ['Ελληνικά'] }];

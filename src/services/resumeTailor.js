@@ -165,6 +165,21 @@ const experienceKey = (entry) => `${norm(asObject(entry).company)}|${norm(asObje
 /** Identity of a project entry. */
 const projectKey = (entry) => norm(asObject(entry).name);
 
+/** Same name give or take a suffix: "Kiwibank" and "Kiwibank Ltd". Blank is never evidence. */
+const similarName = (a, b) => {
+  const [x, y] = [norm(a), norm(b)];
+  return Boolean(x && y) && (` ${x} `.includes(` ${y} `) || ` ${y} `.includes(` ${x} `));
+};
+
+/** A reworded role still agrees on two of employer, title and start date. An invented one does not. */
+const isRenamedRole = (a, b) => {
+  const same = (field) => norm(a[field]) !== '' && norm(a[field]) === norm(b[field]);
+  return [similarName(a.company, b.company), same('title'), same('startDate')].filter(Boolean).length >= 2;
+};
+
+// shortcut: a project renamed beyond recognition keeps its original text; compare links too if that proves common
+const isRenamedProject = (a, b) => similarName(a.name, b.name);
+
 // ---------------------------------------------------------------------------
 // The safety net
 // ---------------------------------------------------------------------------
@@ -209,10 +224,14 @@ export function mergeNonDestructiveResume(original, tailored) {
   /** @type {Array<{ type: string, detail: string }>} */
   const corrections = [];
   const note = (type, detail) => corrections.push({ type, detail });
+  const noteFact = (field, actual, returned) =>
+    actual.trim()
+      ? note(`${field}_restored`, `${field} restored to "${actual}"`)
+      : note(`${field}_removed`, `${field} "${asString(returned)}" removed: it is not in your original resume`);
 
   // -- scalars the model may not touch -------------------------------------
   const name = asString(src.name);
-  if (norm(out.name) !== norm(name)) note('name_restored', `name restored to "${name}"`);
+  if (norm(out.name) !== norm(name)) noteFact('name', name, out.name);
 
   // -- contact --------------------------------------------------------------
   const srcContact = asObject(src.contact);
@@ -248,7 +267,7 @@ export function mergeNonDestructiveResume(original, tailored) {
   for (const field of ['email', 'phone', 'location']) {
     contact[field] = asString(srcContact[field]);
     if (asString(outContact[field]).trim() !== contact[field].trim()) {
-      note(`${field}_restored`, `${field} restored to "${contact[field]}"`);
+      noteFact(field, contact[field], outContact[field]);
     }
   }
 
@@ -260,6 +279,7 @@ export function mergeNonDestructiveResume(original, tailored) {
     originals: asArray(src.experience),
     tailoreds: asArray(out.experience),
     keyOf: experienceKey,
+    isRenamed: isRenamedRole,
     label: 'experience',
     describe: (e) => asString(asObject(e).company) || asString(asObject(e).title) || 'untitled role',
     restoreFields: ['company', 'title', 'location', 'startDate', 'endDate', 'isCurrentlyWorking'],
@@ -270,6 +290,7 @@ export function mergeNonDestructiveResume(original, tailored) {
     originals: asArray(src.projects),
     tailoreds: asArray(out.projects),
     keyOf: projectKey,
+    isRenamed: isRenamedProject,
     label: 'project',
     describe: (e) => asString(asObject(e).name) || 'untitled project',
     restoreFields: ['name'],
@@ -376,31 +397,46 @@ function unionSkills(srcGroups, outGroups, note) {
  *
  * Every original is matched by identity before any falls back to position, so
  * an entry the model dropped can never take a neighbour's rewrite. The start
- * date separates two stints in the same role. Position covers a rename
- * ("Kiwibank" to "Kiwibank Ltd"), and only when nothing was dropped or added:
- * with a different count, the same slot is not evidence of the same entry.
+ * date separates two stints in the same role. When fewer entries came back
+ * under an identity than went in, which one was dropped is unknowable, so all
+ * of them keep their original text.
+ *
+ * Position covers a rename ("Kiwibank" to "Kiwibank Ltd"), only when the counts
+ * agree and `isRenamed` finds the two alike: otherwise the model may have
+ * dropped one entry and invented another in its place.
  */
-function reconcileEntries({ originals, tailoreds, keyOf, label, describe, restoreFields, note }) {
+function reconcileEntries({ originals, tailoreds, keyOf, isRenamed, label, describe, restoreFields, note }) {
   const matches = new Map(); // original index -> tailored index
   const used = new Set();
-  const matchBy = (same) =>
-    originals.forEach((original, i) => {
-      if (matches.has(i)) return;
-      const j = tailoreds.findIndex((entry, at) => !used.has(at) && same(original, entry, i, at));
-      if (j === -1) return;
-      matches.set(i, j);
-      used.add(j);
-    });
+  const claim = (i, j) => {
+    matches.set(i, j);
+    used.add(j);
+  };
 
-  const sameKey = (a, b) => keyOf(a) === keyOf(b);
-  matchBy((a, b) => sameKey(a, b) && norm(asObject(a).startDate) === norm(asObject(b).startDate));
-  matchBy(sameKey);
-  if (tailoreds.length === originals.length) matchBy((a, b, i, at) => i === at);
+  const matchBy = (identity) => {
+    const from = originals.map(identity);
+    const to = tailoreds.map(identity);
+    for (const key of new Set(from)) {
+      const wanted = [...from.keys()].filter((i) => from[i] === key && !matches.has(i));
+      const found = [...to.keys()].filter((j) => to[j] === key && !used.has(j));
+      if (wanted.length <= found.length) wanted.forEach((i, n) => claim(i, found[n]));
+    }
+  };
+  matchBy((entry) => `${keyOf(entry)}|${norm(asObject(entry).startDate)}`);
+  matchBy(keyOf);
+
+  if (tailoreds.length === originals.length) {
+    const known = new Set(originals.map(keyOf));
+    originals.forEach((original, i) => {
+      if (matches.has(i) || used.has(i) || known.has(keyOf(tailoreds[i]))) return;
+      if (isRenamed(asObject(original), asObject(tailoreds[i]))) claim(i, i);
+    });
+  }
 
   return originals.map((originalEntry, index) => {
     const source = asObject(originalEntry);
     if (!matches.has(index)) {
-      note('entry_restored', `${label} entry "${describe(originalEntry)}" was dropped and has been restored`);
+      note('entry_restored', `${label} entry "${describe(originalEntry)}" did not come back in the rewrite, so your original text was kept`);
       return originalEntry;
     }
 

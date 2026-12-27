@@ -598,7 +598,7 @@ export function testEntriesOffline() {
       remerged.resume.experience.length === 2 && remerged.resume.experience.some((e) => e.company === 'Acme'),
       remerged.resume.experience.map((e) => e.company)
     );
-    check('merge hazard: and reports it as a correction, believing it was an accident', remerged.corrections.some((c) => /restor/i.test(String(c.detail))), remerged.corrections);
+    check('merge hazard: and reports it as a correction, believing it was an accident', remerged.corrections.some((c) => c.type === 'entry_restored'), remerged.corrections);
     check('merge on a FRESH pass still restores a model-dropped entry, which is its job', mergeNonDestructiveResume(base, { ...base, experience: [base.experience[0]] }).resume.experience.length === 2);
 
     // --- persistence: nothing special needed --------------------------------

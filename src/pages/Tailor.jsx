@@ -365,12 +365,12 @@ function CorrectionsNotice({ corrections }) {
     <div className="notice notice--warn" role="status">
       <p>
         <strong>
-          {corrections.length} thing{corrections.length === 1 ? '' : 's'} had to be put back automatically.
+          {corrections.length} thing{corrections.length === 1 ? '' : 's'} had to be corrected automatically.
         </strong>
       </p>
       <p>
-        The tailoring pass changed or dropped something it was told not to. Those parts were restored from your
-        original resume, so nothing is lost — but read the rewrites below with a closer eye.
+        The tailoring pass changed, dropped or added something it was told not to. Those parts were put back to match
+        your original resume, so nothing is lost — but read the rewrites below with a closer eye.
       </p>
       <ul>
         {corrections.map((c, i) => (
